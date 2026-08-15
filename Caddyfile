@@ -1,0 +1,19 @@
+{$APP_ADDRESS:localhost} {
+	encode zstd gzip
+
+	@backend path /v1/* /healthz /docs /docs/* /openapi.json
+	reverse_proxy @backend api:8000
+	reverse_proxy web:3000
+
+	header {
+		-Server
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

@@ -1,0 +1,31 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="KCP_",
+        extra="ignore",
+    )
+
+    environment: str = "development"
+    database_url: str = "postgresql+asyncpg://group_brain:group_brain@localhost:5432/group_brain"
+    database_url_file: Path | None = None
+    log_level: str = "INFO"
+    demo_mode: bool = False
+    object_store_path: str = "/var/lib/group-brain/objects"
+
+    @model_validator(mode="after")
+    def read_database_url_secret(self) -> "Settings":
+        if self.database_url_file is not None:
+            self.database_url = self.database_url_file.read_text(encoding="utf-8").strip()
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
