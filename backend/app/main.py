@@ -27,6 +27,7 @@ from app.demo_runtime import (
     AccessBridgedVaultRepository,
     DemoRuntime,
 )
+from app.observability import configure_json_logging, install_observability
 from app.retrieval.dependencies import create_default_retrieval_service
 from app.retrieval.errors import RetrievalError
 from app.retrieval.service import RetrievalService
@@ -44,7 +45,9 @@ class HealthResponse(BaseModel):
 
 
 def _request_id(request: Request) -> str:
-    return request.headers.get("x-request-id", str(uuid.uuid4()))
+    return getattr(request.state, "request_id", None) or request.headers.get(
+        "x-request-id", str(uuid.uuid4())
+    )
 
 
 def create_app(
@@ -59,6 +62,7 @@ def create_app(
     demo_runtime: DemoRuntime | None = None,
 ) -> FastAPI:
     configured = settings or get_settings()
+    configure_json_logging(configured.log_level)
     repo = repository or InMemoryAccessRepository()
     github_client = github
     if github_client is None and configured.github_client_id and configured.github_client_secret:
@@ -123,6 +127,7 @@ def create_app(
         selected_retrieval_service or create_default_retrieval_service(configured)
     )
     application.state.vault_sync_service = selected_vault_service
+    install_observability(application, environment=configured.environment)
 
     @application.exception_handler(AccessError)
     async def access_error_handler(request: Request, exc: AccessError) -> JSONResponse:
@@ -137,6 +142,7 @@ def create_app(
         return JSONResponse(
             status_code=exc.status_code,
             content=body.model_dump(mode="json", by_alias=True),
+            headers={"X-Request-ID": body.error.request_id},
         )
 
     @application.exception_handler(VaultSyncError)
@@ -185,7 +191,11 @@ def create_app(
                 details={"errors": jsonable_encoder(exc.errors())},
             )
         )
-        return JSONResponse(status_code=422, content=body.model_dump(mode="json", by_alias=True))
+        return JSONResponse(
+            status_code=422,
+            content=body.model_dump(mode="json", by_alias=True),
+            headers={"X-Request-ID": body.error.request_id},
+        )
 
     @application.get("/healthz", response_model=HealthResponse, tags=["system"])
     async def health() -> HealthResponse:

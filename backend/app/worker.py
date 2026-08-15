@@ -4,6 +4,7 @@ import signal
 from typing import Protocol
 
 from app.config import get_settings
+from app.observability import configure_json_logging
 
 
 class WorkerDispatcher(Protocol):
@@ -12,7 +13,7 @@ class WorkerDispatcher(Protocol):
 
 async def run(dispatcher: WorkerDispatcher | None = None) -> None:
     settings = get_settings()
-    logging.basicConfig(level=settings.log_level)
+    configure_json_logging(settings.log_level)
     logger = logging.getLogger("group-brain-worker")
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()
