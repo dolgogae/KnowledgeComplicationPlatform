@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from app.access.errors import conflict, forbidden, not_found
 from app.access.records import (
@@ -19,9 +20,26 @@ from app.db.enums import CompileState, GrantState, MembershipRole, MembershipSta
 from app.schemas.group import ContributionRequest, GroupCreate, MembershipRequest
 
 
+class GovernanceObserver(Protocol):
+    """Synchronous bridge invoked before a governance response is returned."""
+
+    def group_created(self, group: GroupRecord) -> None: ...
+
+    def policy_changed(
+        self,
+        group: GroupRecord,
+        changed_grants: tuple[GrantRecord, ...],
+    ) -> None: ...
+
+
 class GovernanceService:
-    def __init__(self, repository: InMemoryAccessRepository) -> None:
+    def __init__(
+        self,
+        repository: InMemoryAccessRepository,
+        observer: GovernanceObserver | None = None,
+    ) -> None:
         self.repository = repository
+        self.observer = observer
 
     def _now(self) -> datetime:
         return datetime.now(UTC)
@@ -67,6 +85,31 @@ class GovernanceService:
         active = sorted(str(item.vault_id) for item in self.repository.active_grants(group.id))
         material = f"{group.id}:{sequence}:{group.policy_epoch}:{cause}:{','.join(active)}"
         return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+    def _supersede_inflight(self, group: GroupRecord) -> None:
+        """Invalidate work that already froze an older policy snapshot.
+
+        A debounced QUEUED job has not consumed input yet and is safely refreshed
+        by ``_enqueue_compile``. BUILDING and VALIDATING work is immutable and is
+        therefore terminally superseded before replacement work is queued.
+        """
+
+        unsafe = {
+            version.id
+            for version in self.repository.versions.values()
+            if version.group_id == group.id
+            and version.policy_epoch != group.policy_epoch
+            and version.state in {CompileState.BUILDING, CompileState.VALIDATING}
+        }
+        for version_id in unsafe:
+            self.repository.versions[version_id].state = CompileState.SUPERSEDED
+        for job in self.repository.compile_jobs.values():
+            if job.version_id in unsafe and job.state in {
+                CompileState.QUEUED,
+                CompileState.BUILDING,
+                CompileState.VALIDATING,
+            }:
+                job.state = CompileState.SUPERSEDED
 
     def _enqueue_compile(
         self,
@@ -156,6 +199,8 @@ class GovernanceService:
             )
             self.repository.groups[group.id] = group
             self.repository.memberships[membership.id] = membership
+            if self.observer is not None:
+                self.observer.group_created(group)
             self._audit(actor, group, "group.created", "group_brain", group.id, {})
             return group
 
@@ -275,8 +320,11 @@ class GovernanceService:
                     grant.policy_epoch = epoch
                     grant.decided_by_id = actor.id
                     grant.decided_at = now
-                if had_visible_grant:
-                    self._enqueue_compile(group, "membership-revoked")
+                self._supersede_inflight(group)
+                if had_visible_grant or self.repository.active_grants(group.id):
+                    self._enqueue_compile(group, f"membership-{action}")
+                if self.observer is not None:
+                    self.observer.policy_changed(group, tuple(affected_grants))
             audit_action = {
                 "approve": "membership.approved",
                 "reject": "membership.rejected",
@@ -385,7 +433,12 @@ class GovernanceService:
 
             if visibility_changed:
                 grant.policy_epoch = self._bump_epoch(group)
+                self._supersede_inflight(group)
                 self._enqueue_compile(group, f"contribution-{action}")
+            if self.observer is not None and (
+                visibility_changed or grant.state in {GrantState.PAUSED, GrantState.REVOKED}
+            ):
+                self.observer.policy_changed(group, (grant,))
             now = self._now()
             grant.decided_by_id = actor.id
             grant.decided_at = now

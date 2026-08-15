@@ -17,10 +17,16 @@ from app.access.governance_service import GovernanceService
 from app.access.repository import InMemoryAccessRepository
 from app.api.auth import router as auth_router
 from app.api.auth import tokens_router
+from app.api.demo import router as demo_router
 from app.api.groups import router as groups_router
 from app.api.knowledge import router as knowledge_router
 from app.api.vaults import router as vault_router
 from app.config import Settings, get_settings
+from app.demo_runtime import (
+    AccessBackedRetrievalRepository,
+    AccessBridgedVaultRepository,
+    DemoRuntime,
+)
 from app.retrieval.dependencies import create_default_retrieval_service
 from app.retrieval.errors import RetrievalError
 from app.retrieval.service import RetrievalService
@@ -50,6 +56,7 @@ def create_app(
     vault_sync_service: VaultSyncService | None = None,
     vault_repository: VaultRepository | None = None,
     object_store: ContentAddressedObjectStore | None = None,
+    demo_runtime: DemoRuntime | None = None,
 ) -> FastAPI:
     configured = settings or get_settings()
     repo = repository or InMemoryAccessRepository()
@@ -67,13 +74,6 @@ def create_app(
         docs_url="/docs",
         redoc_url=None,
     )
-    application.state.settings = configured
-    application.state.access_repository = repo
-    application.state.auth_service = AuthService(repo, configured, github_client)
-    application.state.governance_service = GovernanceService(repo)
-    application.state.retrieval_service = retrieval_service or create_default_retrieval_service(
-        configured
-    )
     selected_store = object_store
     if selected_store is None:
         root = (
@@ -83,20 +83,46 @@ def create_app(
         )
         selected_store = ContentAddressedObjectStore(root)
     application.state.object_store = selected_store
-    if vault_sync_service is not None:
-        application.state.vault_sync_service = vault_sync_service
-    elif vault_repository is not None:
-        application.state.vault_sync_service = VaultSyncService(
+    runtime = demo_runtime
+    selected_vault_service = vault_sync_service
+    selected_retrieval_service = retrieval_service
+    if (
+        runtime is None
+        and configured.environment != "production"
+        and selected_vault_service is None
+        and vault_repository is None
+        and selected_retrieval_service is None
+    ):
+        bridged_vaults = AccessBridgedVaultRepository(repo)
+        bridged_retrieval = AccessBackedRetrievalRepository(repo)
+        runtime = DemoRuntime(repo, bridged_vaults, selected_store, bridged_retrieval)
+        selected_vault_service = VaultSyncService(bridged_vaults, selected_store)
+        selected_retrieval_service = create_default_retrieval_service(
+            configured,
+            bridged_retrieval,
+        )
+    if selected_vault_service is None and vault_repository is not None:
+        selected_vault_service = VaultSyncService(
             vault_repository,
             selected_store,
         )
-    elif configured.environment == "production":
-        application.state.vault_sync_service = None
-    else:
-        application.state.vault_sync_service = VaultSyncService(
-            InMemoryVaultRepository(),
-            selected_store,
-        )
+    if selected_vault_service is None and configured.environment != "production":
+        selected_vault_service = VaultSyncService(InMemoryVaultRepository(), selected_store)
+
+    application.state.settings = configured
+    application.state.access_repository = repo
+    application.state.demo_runtime = runtime
+    application.state.auth_service = AuthService(
+        repo,
+        configured,
+        github_client,
+        demo_persona_hook=None if runtime is None else runtime.sync_demo_personas,
+    )
+    application.state.governance_service = GovernanceService(repo, runtime)
+    application.state.retrieval_service = (
+        selected_retrieval_service or create_default_retrieval_service(configured)
+    )
+    application.state.vault_sync_service = selected_vault_service
 
     @application.exception_handler(AccessError)
     async def access_error_handler(request: Request, exc: AccessError) -> JSONResponse:
@@ -174,6 +200,7 @@ def create_app(
     application.include_router(groups_router, prefix="/v1")
     application.include_router(vault_router)
     application.include_router(knowledge_router)
+    application.include_router(demo_router)
     return application
 
 

@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import secrets
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -47,10 +48,12 @@ class AuthService:
         repository: InMemoryAccessRepository,
         settings: Settings,
         github: GithubOAuthClient | None = None,
+        demo_persona_hook: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.repository = repository
         self.settings = settings
         self.github = github
+        self.demo_persona_hook = demo_persona_hook
 
     def _now(self) -> datetime:
         return datetime.now(UTC)
@@ -138,6 +141,8 @@ class AuthService:
                         alias=f"{display_name} Vault",
                         created_at=now,
                     )
+        if self.demo_persona_hook is not None:
+            await self.demo_persona_hook()
 
     async def create_session(self, user_id: uuid.UUID) -> tuple[str, datetime]:
         now = self._now()
