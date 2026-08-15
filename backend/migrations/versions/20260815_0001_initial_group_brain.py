@@ -8,10 +8,9 @@ Create Date: 2026-08-15
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.types import UserDefinedType
-
-from alembic import op
 
 revision: str = "20260815_0001"
 down_revision: str | None = None

@@ -1,7 +1,25 @@
-from fastapi import FastAPI
+from __future__ import annotations
+
+import uuid
+
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from app.config import get_settings
+from app.access.auth_service import AuthService
+from app.access.errors import AccessError
+from app.access.github import GithubOAuthClient, HttpGithubOAuthClient
+from app.access.governance_service import GovernanceService
+from app.access.repository import InMemoryAccessRepository
+from app.api.auth import router as auth_router
+from app.api.auth import tokens_router
+from app.api.groups import router as groups_router
+from app.api.vaults import router as vault_router
+from app.config import Settings, get_settings
+from app.schemas.common import ApiError, ErrorCode, ErrorResponse
+from app.vault_sync.errors import VaultSyncError
 
 
 class HealthResponse(BaseModel):
@@ -10,15 +28,96 @@ class HealthResponse(BaseModel):
     environment: str
 
 
-app = FastAPI(
-    title="Group Brain API",
-    version="0.1.0",
-    docs_url="/docs",
-    redoc_url=None,
-)
+def _request_id(request: Request) -> str:
+    return request.headers.get("x-request-id", str(uuid.uuid4()))
 
 
-@app.get("/healthz", response_model=HealthResponse, tags=["system"])
-async def health() -> HealthResponse:
-    settings = get_settings()
-    return HealthResponse(status="ok", service="group-brain-api", environment=settings.environment)
+def create_app(
+    *,
+    settings: Settings | None = None,
+    repository: InMemoryAccessRepository | None = None,
+    github: GithubOAuthClient | None = None,
+) -> FastAPI:
+    configured = settings or get_settings()
+    repo = repository or InMemoryAccessRepository()
+    github_client = github
+    if github_client is None and configured.github_client_id and configured.github_client_secret:
+        github_client = HttpGithubOAuthClient(
+            configured.github_client_id,
+            configured.github_client_secret,
+            configured.github_callback_url,
+        )
+
+    application = FastAPI(
+        title="Group Brain API",
+        version="0.1.0",
+        docs_url="/docs",
+        redoc_url=None,
+    )
+    application.state.settings = configured
+    application.state.access_repository = repo
+    application.state.auth_service = AuthService(repo, configured, github_client)
+    application.state.governance_service = GovernanceService(repo)
+
+    @application.exception_handler(AccessError)
+    async def access_error_handler(request: Request, exc: AccessError) -> JSONResponse:
+        body = ErrorResponse(
+            error=ApiError(
+                code=exc.code,
+                message=exc.message,
+                request_id=_request_id(request),
+                details=exc.details,
+            )
+        )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(mode="json", by_alias=True),
+        )
+
+    @application.exception_handler(VaultSyncError)
+    async def vault_sync_error_handler(request: Request, exc: VaultSyncError) -> JSONResponse:
+        request_id = _request_id(request)
+        body = ErrorResponse(
+            error=ApiError(
+                code=exc.code,
+                message=exc.message,
+                request_id=request_id,
+                details=exc.details,
+            )
+        )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(mode="json", by_alias=True),
+            headers={"X-Request-ID": request_id},
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def validation_error_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        body = ErrorResponse(
+            error=ApiError(
+                code=ErrorCode.VALIDATION_ERROR,
+                message="Request validation failed",
+                request_id=_request_id(request),
+                details={"errors": jsonable_encoder(exc.errors())},
+            )
+        )
+        return JSONResponse(status_code=422, content=body.model_dump(mode="json", by_alias=True))
+
+    @application.get("/healthz", response_model=HealthResponse, tags=["system"])
+    async def health() -> HealthResponse:
+        return HealthResponse(
+            status="ok",
+            service="group-brain-api",
+            environment=configured.environment,
+        )
+
+    application.include_router(auth_router, prefix="/v1")
+    application.include_router(tokens_router, prefix="/v1")
+    application.include_router(groups_router, prefix="/v1")
+    application.include_router(vault_router)
+    return application
+
+
+app = create_app()
