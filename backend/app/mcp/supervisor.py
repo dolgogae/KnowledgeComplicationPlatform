@@ -15,7 +15,22 @@ from app.mcp.errors import (
 )
 from app.mcp.types import ProviderProcessConfig
 
-_ENV_ALLOWLIST = frozenset({"LANG", "LC_ALL", "PATH", "TMPDIR", "TZ"})
+_ENV_ALLOWLIST = frozenset(
+    {
+        "LANG",
+        "LC_ALL",
+        "OBSIDIAN_EMBEDDINGS",
+        "OBSIDIAN_EXCLUDE_PATHS",
+        "OBSIDIAN_LOG_LEVEL",
+        "OBSIDIAN_MCP_DATA",
+        "OBSIDIAN_TANTIVY",
+        "OBSIDIAN_TOOLS",
+        "OBSIDIAN_WATCH",
+        "PATH",
+        "TMPDIR",
+        "TZ",
+    }
+)
 
 
 class StdioJsonRpcSupervisor:
@@ -153,6 +168,31 @@ class StdioJsonRpcSupervisor:
                 await self.close()
                 raise ProviderProtocolError("provider JSON-RPC response has no result")
             return response["result"]
+
+    async def notify(self, method: str, params: Mapping[str, object]) -> None:
+        """Send a JSON-RPC notification without waiting for a response."""
+        async with self._request_lock:
+            await self.start()
+            process = self._process
+            assert process is not None and process.stdin is not None
+            payload = json.dumps(
+                {"jsonrpc": "2.0", "method": method, "params": params},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            if len(payload) > self._config.max_stdout_bytes:
+                raise ProviderProtocolError("provider notification exceeds protocol size limit")
+            try:
+                process.stdin.write(payload + b"\n")
+                await process.stdin.drain()
+            except (BrokenPipeError, ConnectionResetError) as exc:
+                await self.close()
+                raise ProviderCrashedError(
+                    f"provider {self._config.engine} closed stdio during {method}"
+                ) from exc
+            except asyncio.CancelledError:
+                await self.close()
+                raise
 
     async def close(self) -> None:
         process = self._process
