@@ -1,0 +1,29 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+secrets/
+
+# Node.js and Next.js
+node_modules/
+.next/
+apps/obsidian-plugin/main.js
+*.tsbuildinfo
+npm-debug.log*
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Local runtime data
+.DS_Store
+coverage/
+data/
+logs/

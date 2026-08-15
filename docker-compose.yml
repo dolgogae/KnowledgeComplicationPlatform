@@ -1,0 +1,94 @@
+name: group-brain
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.0-pg16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-group_brain}
+      POSTGRES_USER: ${POSTGRES_USER:-group_brain}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-group_brain_dev}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      KCP_ENVIRONMENT: ${KCP_ENVIRONMENT:-development}
+      KCP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-group_brain}:${POSTGRES_PASSWORD:-group_brain_dev}@db:5432/${POSTGRES_DB:-group_brain}
+      KCP_LOG_LEVEL: ${KCP_LOG_LEVEL:-INFO}
+      KCP_DEMO_MODE: ${KCP_DEMO_MODE:-true}
+      KCP_OBJECT_STORE_PATH: /var/lib/group-brain/objects
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - ./backend/app:/srv/group-brain/app
+      - ./backend/migrations:/srv/group-brain/migrations
+      - object-store:/var/lib/group-brain/objects
+
+  worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.worker"]
+    environment:
+      KCP_ENVIRONMENT: ${KCP_ENVIRONMENT:-development}
+      KCP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-group_brain}:${POSTGRES_PASSWORD:-group_brain_dev}@db:5432/${POSTGRES_DB:-group_brain}
+      KCP_LOG_LEVEL: ${KCP_LOG_LEVEL:-INFO}
+      KCP_DEMO_MODE: ${KCP_DEMO_MODE:-true}
+      KCP_OBJECT_STORE_PATH: /var/lib/group-brain/objects
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend/app:/srv/group-brain/app
+      - object-store:/var/lib/group-brain/objects
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    command: ["npm", "run", "dev", "--workspace", "@group-brain/web"]
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    volumes:
+      - ./apps/web:/workspace/apps/web
+
+  caddy:
+    image: caddy:2.9-alpine
+    environment:
+      APP_ADDRESS: :80
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_started
+    ports:
+      - "${PROXY_PORT:-8080}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-config:
+  caddy-data:
+  object-store:
+  postgres-data:
