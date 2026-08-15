@@ -16,8 +16,12 @@ from app.access.repository import InMemoryAccessRepository
 from app.api.auth import router as auth_router
 from app.api.auth import tokens_router
 from app.api.groups import router as groups_router
+from app.api.knowledge import router as knowledge_router
 from app.api.vaults import router as vault_router
 from app.config import Settings, get_settings
+from app.retrieval.dependencies import create_default_retrieval_service
+from app.retrieval.errors import RetrievalError
+from app.retrieval.service import RetrievalService
 from app.schemas.common import ApiError, ErrorCode, ErrorResponse
 from app.vault_sync.errors import VaultSyncError
 
@@ -37,6 +41,7 @@ def create_app(
     settings: Settings | None = None,
     repository: InMemoryAccessRepository | None = None,
     github: GithubOAuthClient | None = None,
+    retrieval_service: RetrievalService | None = None,
 ) -> FastAPI:
     configured = settings or get_settings()
     repo = repository or InMemoryAccessRepository()
@@ -58,6 +63,9 @@ def create_app(
     application.state.access_repository = repo
     application.state.auth_service = AuthService(repo, configured, github_client)
     application.state.governance_service = GovernanceService(repo)
+    application.state.retrieval_service = retrieval_service or create_default_retrieval_service(
+        configured
+    )
 
     @application.exception_handler(AccessError)
     async def access_error_handler(request: Request, exc: AccessError) -> JSONResponse:
@@ -76,6 +84,23 @@ def create_app(
 
     @application.exception_handler(VaultSyncError)
     async def vault_sync_error_handler(request: Request, exc: VaultSyncError) -> JSONResponse:
+        request_id = _request_id(request)
+        body = ErrorResponse(
+            error=ApiError(
+                code=exc.code,
+                message=exc.message,
+                request_id=request_id,
+                details=exc.details,
+            )
+        )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(mode="json", by_alias=True),
+            headers={"X-Request-ID": request_id},
+        )
+
+    @application.exception_handler(RetrievalError)
+    async def retrieval_error_handler(request: Request, exc: RetrievalError) -> JSONResponse:
         request_id = _request_id(request)
         body = ErrorResponse(
             error=ApiError(
@@ -117,6 +142,7 @@ def create_app(
     application.include_router(tokens_router, prefix="/v1")
     application.include_router(groups_router, prefix="/v1")
     application.include_router(vault_router)
+    application.include_router(knowledge_router)
     return application
 
 
