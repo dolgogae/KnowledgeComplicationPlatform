@@ -21,6 +21,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -184,7 +185,10 @@ class SyncSession(TimestampMixin, Base):
 
 class GroupBrain(TimestampMixin, Base):
     __tablename__ = "group_brains"
-    __table_args__ = (CheckConstraint("policy_epoch >= 0", name="nonnegative_policy_epoch"),)
+    __table_args__ = (
+        CheckConstraint("policy_epoch >= 0", name="nonnegative_policy_epoch"),
+        Index("ix_group_brains_policy_epoch", "policy_epoch"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     slug: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
@@ -227,7 +231,16 @@ class GroupMembership(TimestampMixin, Base):
 
 class ContributionGrant(TimestampMixin, Base):
     __tablename__ = "contribution_grants"
-    __table_args__ = (UniqueConstraint("group_brain_id", "vault_source_id"),)
+    __table_args__ = (
+        UniqueConstraint("group_brain_id", "vault_source_id"),
+        Index(
+            "ix_contribution_grants_deny_overlay",
+            "group_brain_id",
+            "vault_source_id",
+            "policy_epoch",
+            postgresql_where=text("state IN ('PAUSED', 'REVOKED')"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     group_brain_id: Mapped[uuid.UUID] = mapped_column(
@@ -259,6 +272,7 @@ class GroupBrainVersion(TimestampMixin, Base):
         CheckConstraint("sequence > 0", name="positive_sequence"),
         CheckConstraint("policy_epoch >= 0", name="version_nonnegative_policy_epoch"),
         CheckConstraint("health_score IS NULL OR (health_score >= 0 AND health_score <= 1)", name="health_range"),
+        Index("ix_group_brain_versions_policy_epoch", "group_brain_id", "policy_epoch"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -293,6 +307,12 @@ class CompileJob(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("group_brain_id", "deduplication_key"),
         CheckConstraint("attempt >= 0", name="nonnegative_attempt"),
+        Index(
+            "ix_compile_jobs_poll",
+            "state",
+            "available_at",
+            postgresql_where=text("state = 'QUEUED'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

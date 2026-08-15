@@ -248,6 +248,25 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '410': { $ref: '#/components/responses/VersionGone' }
   /groups/{slug}/memberships:
+    get:
+      tags: [Governance]
+      operationId: listMemberships
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - { in: query, name: state, schema: { type: string, enum: [PENDING, ACTIVE, REJECTED, REVOKED] } }
+      responses:
+        '200':
+          description: Owner membership queue and history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/MembershipView' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Governance]
       operationId: requestMembership
@@ -288,6 +307,25 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /groups/{slug}/contributions:
+    get:
+      tags: [Governance]
+      operationId: listContributions
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - { in: query, name: state, schema: { type: string, enum: [PENDING, ACTIVE, PAUSED, REVOKED] } }
+      responses:
+        '200':
+          description: Owner contribution queue and history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ContributionView' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     post:
       tags: [Governance]
       operationId: requestContribution
