@@ -45,9 +45,7 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def client(
-    repository: InMemoryAccessRepository, settings: Settings
-) -> Iterator[TestClient]:
+def client(repository: InMemoryAccessRepository, settings: Settings) -> Iterator[TestClient]:
     with TestClient(create_app(settings=settings, repository=repository)) as test_client:
         yield test_client
 

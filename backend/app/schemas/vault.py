@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from pathlib import PurePosixPath
 
 from pydantic import Field, field_validator, model_validator
 
 from app.db.enums import SyncSessionState
 from app.schemas.common import SHA256_RE, ApiModel
-
-MAX_FILE_BYTES = 2 * 1024 * 1024
-MAX_REVISION_BYTES = 100 * 1024 * 1024
+from app.vault_sync.manifest import (
+    MAX_FILE_BYTES,
+    MAX_REVISION_BYTES,
+    utf8_sort_key,
+    validate_canonical_path,
+)
 
 
 class VaultCreate(ApiModel):
@@ -39,20 +41,13 @@ class FileManifestEntry(ApiModel):
     @field_validator("path")
     @classmethod
     def markdown_path_only(cls, value: str) -> str:
-        path = PurePosixPath(value)
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError("path must be relative and may not traverse parents")
-        if any(part.startswith(".") for part in path.parts):
-            raise ValueError("hidden paths and .obsidian are excluded")
-        if path.suffix.lower() != ".md":
-            raise ValueError("only Markdown files are supported")
-        return value
+        return validate_canonical_path(value)
 
 
 class SyncSessionCreate(ApiModel):
     base_revision_id: uuid.UUID | None = None
     manifest_sha256: str
-    files: list[FileManifestEntry]
+    files: list[FileManifestEntry] = Field(max_length=100_000)
 
     @field_validator("manifest_sha256")
     @classmethod
@@ -66,8 +61,13 @@ class SyncSessionCreate(ApiModel):
         paths = [item.path for item in self.files]
         if len(paths) != len(set(paths)):
             raise ValueError("manifest paths must be unique")
-        if paths != sorted(paths):
-            raise ValueError("manifest must be sorted by path")
+        if paths != sorted(paths, key=utf8_sort_key):
+            raise ValueError("manifest must be sorted by UTF-8 path bytes")
+        size_by_hash: dict[str, int] = {}
+        for item in self.files:
+            previous_size = size_by_hash.setdefault(item.sha256, item.size)
+            if previous_size != item.size:
+                raise ValueError("entries with the same sha256 must have the same size")
         if sum(item.size for item in self.files) > MAX_REVISION_BYTES:
             raise ValueError("vault revision exceeds 100 MiB")
         return self
