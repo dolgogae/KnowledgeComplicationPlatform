@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import subprocess
+import tarfile
+import tempfile
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -267,6 +270,47 @@ class RevokingLlm:
 
 
 def detect_and_dry_run_release_tools(repository_root: Path) -> ReleaseFeatureStatus:
+    release_backup = repository_root / "scripts/backup-release.sh"
+    release_restore = repository_root / "scripts/restore-release.sh"
+    if release_backup.exists() or release_restore.exists():
+        backup_name = "scripts/backup-release.sh"
+        restore_name = "scripts/restore-release.sh"
+        if not release_backup.is_file() or not release_restore.is_file():
+            return ReleaseFeatureStatus(
+                "partial",
+                backup_name if release_backup.is_file() else None,
+                restore_name if release_restore.is_file() else None,
+                "backup and restore must be delivered as a pair",
+            )
+        with tempfile.TemporaryDirectory(prefix="group-brain-recovery-dry-run-") as directory:
+            temporary = Path(directory)
+            backup_output = temporary / "must-not-be-created"
+            backup_result = subprocess.run(
+                (str(release_backup), "--output-dir", str(backup_output), "--dry-run"),
+                cwd=repository_root,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if backup_result.returncode != 0 or backup_output.exists():
+                detail = (backup_result.stderr or backup_result.stdout).strip()[-500:]
+                return ReleaseFeatureStatus("failed", backup_name, restore_name, detail)
+            fixture = temporary / "valid-backup"
+            _write_restore_fixture(fixture)
+            restore_result = subprocess.run(
+                (str(release_restore), "--backup-dir", str(fixture)),
+                cwd=repository_root,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if restore_result.returncode != 0:
+                detail = (restore_result.stderr or restore_result.stdout).strip()[-500:]
+                return ReleaseFeatureStatus("failed", backup_name, restore_name, detail)
+        return ReleaseFeatureStatus("passed", backup_name, restore_name)
+
     candidates = (
         ("scripts/backup.sh", "scripts/restore.sh"),
         ("scripts/backup-group-brain.sh", "scripts/restore-group-brain.sh"),
@@ -303,6 +347,30 @@ def detect_and_dry_run_release_tools(repository_root: Path) -> ReleaseFeatureSta
         "not-available",
         detail="release branch has not supplied dry-run backup/restore tools",
     )
+
+
+def _write_restore_fixture(directory: Path) -> None:
+    directory.mkdir(mode=0o700)
+    (directory / "database.dump").write_bytes(b"PGDMP\x01\x0f\x00")
+    with tarfile.open(directory / "objects.tar.gz", mode="w:gz"):
+        pass
+    (directory / "metadata.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "createdAt": "2026-08-15T12:00:00Z",
+                "composeProject": "group-brain",
+                "postgresDatabase": "group_brain",
+            },
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
+    names = ("database.dump", "objects.tar.gz", "metadata.json")
+    lines = [
+        f"{hashlib.sha256((directory / name).read_bytes()).hexdigest()}  {name}" for name in names
+    ]
+    (directory / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="ascii")
 
 
 class MvpScenario:

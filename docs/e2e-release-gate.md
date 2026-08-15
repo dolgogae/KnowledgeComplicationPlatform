@@ -16,7 +16,12 @@ Playwright is intentionally not added because the workspace has no Playwright de
 release evidence instead consists of HTTP/API E2E plus the existing Next.js production build.
 Browser E2E can be added after a pinned browser/runtime dependency is approved.
 
+The web build pins `outputFileTracingRoot` to the monorepo root. Without this, standalone tracing
+can copy a partial Next.js runtime into `apps/web/node_modules`, shadow the workspace dependency,
+and make the next production build fail even though the first one succeeded.
+
 Backup/restore scripts are feature-detected. If the release branch supplies a supported
-`backup.sh`/`restore.sh` pair, the harness invokes only `--dry-run`; it never creates or restores a
-real backup. Until those scripts are merged, the report records `not-available` without pretending
+pair, the harness dry-runs backup into a temporary non-existent target and validates restore against
+a minimal temporary checksum fixture without `--apply`; it never creates a real backup or mutates
+service data. Until those scripts are merged, the report records `not-available` without pretending
 that a recovery drill passed.
