@@ -63,42 +63,48 @@
       "displayName": "MCPVault",
       "repository": "https://github.com/bitbonsai/mcpvault",
       "version": "0.15.0",
-      "tag": "0.15.0",
-      "commit": null,
+      "tag": null,
+      "commit": "cceee7cf3e8c6c3969080fc54f0d52c881895f29",
       "artifact": {
-        "kind": "unresolved",
-        "locator": null,
-        "sha256": null,
-        "npmIntegrity": null
+        "kind": "npm",
+        "locator": "@bitbonsai/mcpvault@0.15.0",
+        "tarball": "https://registry.npmjs.org/@bitbonsai/mcpvault/-/mcpvault-0.15.0.tgz",
+        "packageSha256": "7b4c7d02a8d8a1443292328126251f0bafaac392be2147e734b705159f58af5a",
+        "sha256": "22e0355aa0cd11a48d193efd87be87d5851b7bff73d53df6dc63e7306aa2d9c8",
+        "npmIntegrity": "sha512-5Fc1//j7MI8mWJ/X4oQM+rHw0fdzeYcSM8AZPSevLWO3GNEYMNYpHK4cl12PFDoJSVtBqHg6YbfuFkETZq73Zw==",
+        "entry": "node_modules/@bitbonsai/mcpvault/dist/server.js"
       },
       "transport": "stdio",
       "configuration": {
         "workspaceMode": "isolated-writable-frozen-copy"
       },
-      "verified": false,
-      "verificationRequired": true,
-      "verificationNote": "Offline foundation lock only. Confirm the upstream tag spelling for version 0.15.0, resolve it to an exact commit, and record the controlled artifact checksum or npm integrity before installation or production use."
+      "verified": true,
+      "verificationRequired": false,
+      "verificationNote": "The upstream repository has no 0.15.0/v0.15.0 tag. The exact npm 0.15.0 record identifies gitHead cceee7cf3e8c6c3969080fc54f0d52c881895f29; registry SRI, tarball SHA-256, and dist/server.js SHA-256 were independently verified on 2026-08-15."
     },
     {
       "id": "vaultforge",
       "displayName": "VaultForge",
       "repository": "https://github.com/blacksmithers/vaultforge",
       "version": "1.0.3",
-      "tag": "1.0.3",
-      "commit": null,
+      "tag": "v1.0.3",
+      "commit": "3aeed5aff09b8fac06e4033df494d98e37d7188f",
       "artifact": {
-        "kind": "unresolved",
-        "locator": null,
-        "sha256": null,
-        "npmIntegrity": null
+        "kind": "npm",
+        "locator": "@blacksmithers/vaultforge@1.0.3",
+        "tarball": "https://registry.npmjs.org/@blacksmithers/vaultforge/-/vaultforge-1.0.3.tgz",
+        "packageSha256": "7de787a9dd657b63c48cef55e95db57156148734f6353b708f0f9a177699399a",
+        "sha256": "657c79af4fb211d1a186c0364cce9d08f284dfabf4edc735c4208172cc2c90ef",
+        "npmIntegrity": "sha512-GRRqvi2w+W1uOTiJpRKG4QJrazXIlqqpcZuU2vZmM9Z4fVvrMj0ZABZoAHS+gBrC6ckARhzx/yfzN7Ld7rzO/w==",
+        "entry": "node_modules/@blacksmithers/vaultforge/dist/index.js"
       },
       "transport": "stdio",
       "configuration": {
         "workspaceMode": "isolated-writable-frozen-copy"
       },
-      "verified": false,
-      "verificationRequired": true,
-      "verificationNote": "Offline foundation lock only. Confirm the upstream tag spelling for version 1.0.3, resolve it to an exact commit, and record the controlled artifact checksum or npm integrity before installation or production use."
+      "verified": true,
+      "verificationRequired": false,
+      "verificationNote": "Official v1.0.3 resolves to 3aeed5aff09b8fac06e4033df494d98e37d7188f and matches npm gitHead. Registry SRI, tarball SHA-256, and dist/index.js SHA-256 were independently verified on 2026-08-15."
     }
   ]
 }

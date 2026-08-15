@@ -1,0 +1,14 @@
+{
+  "name": "group-brain-mcp-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Exact, install-time-only MCP provider dependency set",
+  "dependencies": {
+    "@bitbonsai/mcpvault": "0.15.0",
+    "@blacksmithers/vaultforge": "1.0.3"
+  },
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  }
+}
