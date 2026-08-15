@@ -54,7 +54,11 @@ class McpLock:
                 raise LockValidationError("locked providers require id and version")
             if not isinstance(version, str) or not version:
                 raise LockValidationError("locked providers require id and version")
-            if verified is not True or not isinstance(commit, str) or not commit:
+            if (
+                verified is not True
+                or not isinstance(commit, str)
+                or re.fullmatch(r"[0-9a-f]{40}", commit) is None
+            ):
                 # Keep unresolved foundation entries loadable but impossible to launch.
                 continue
             valid_sha256 = isinstance(sha256, str) and re.fullmatch(r"[0-9a-f]{64}", sha256)
