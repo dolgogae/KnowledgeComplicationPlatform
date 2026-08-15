@@ -46,6 +46,7 @@ Docker 개발 환경은 PostgreSQL + pgvector, API, worker, web, Caddy, 그리�
 - [ADR 0001: Modular Monolith](docs/adr/0001-modular-monolith.md)
 - [ADR 0002: Immutable Group Versions](docs/adr/0002-immutable-group-versions.md)
 - [MCP 공급자 잠금](mcp-lock.json)
+- [CPU VM 운영 런북](docs/operations-runbook.md)
 
 ## 범위와 상태
 
