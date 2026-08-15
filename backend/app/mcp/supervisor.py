@@ -105,22 +105,23 @@ class StdioJsonRpcSupervisor:
             assert process is not None and process.stdin is not None and process.stdout is not None
             self._request_id += 1
             request_id = self._request_id
-            payload = json.dumps(
-                {
-                    "jsonrpc": "2.0",
-                    "id": request_id,
-                    "method": method,
-                    "params": params,
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ).encode("utf-8")
-            if len(payload) > self._config.max_stdout_bytes:
-                raise ProviderProtocolError("provider request exceeds protocol size limit")
+            payload = self._encode(
+                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+            )
+            deadline = asyncio.get_running_loop().time() + timeout_seconds
             try:
-                process.stdin.write(payload + b"\n")
-                await process.stdin.drain()
-                line = await asyncio.wait_for(process.stdout.readline(), timeout_seconds)
+                await self._write(process, payload)
+                while True:
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        raise TimeoutError
+                    line = await asyncio.wait_for(process.stdout.readline(), remaining)
+                    response = await self._decode_response(line, method)
+                    if "method" in response and "id" not in response:
+                        # Native MCP servers may emit logging/progress notifications while a
+                        # request is in flight. Notifications never satisfy a request.
+                        continue
+                    break
             except TimeoutError as exc:
                 await self.close()
                 raise ProviderTimeoutError(
@@ -138,21 +139,6 @@ class StdioJsonRpcSupervisor:
                 await self.close()
                 raise ProviderProtocolError("provider response exceeded stdout limit") from exc
 
-            if not line:
-                return_code = await process.wait()
-                detail = self.stderr.strip()
-                await self.close()
-                raise ProviderCrashedError(
-                    f"provider {self._config.engine} exited {return_code} during {method}: {detail}"
-                )
-            if len(line) > self._config.max_stdout_bytes or not line.endswith(b"\n"):
-                await self.close()
-                raise ProviderProtocolError("provider emitted an oversized or unframed response")
-            try:
-                response: Any = json.loads(line)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                await self.close()
-                raise ProviderProtocolError("provider emitted invalid JSON-RPC") from exc
             if (
                 not isinstance(response, dict)
                 or response.get("jsonrpc") != "2.0"
@@ -170,29 +156,55 @@ class StdioJsonRpcSupervisor:
             return response["result"]
 
     async def notify(self, method: str, params: Mapping[str, object]) -> None:
-        """Send a JSON-RPC notification without waiting for a response."""
+        """Send a native JSON-RPC notification without waiting for a response."""
+
         async with self._request_lock:
             await self.start()
             process = self._process
             assert process is not None and process.stdin is not None
-            payload = json.dumps(
-                {"jsonrpc": "2.0", "method": method, "params": params},
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ).encode("utf-8")
-            if len(payload) > self._config.max_stdout_bytes:
-                raise ProviderProtocolError("provider notification exceeds protocol size limit")
+            payload = self._encode({"jsonrpc": "2.0", "method": method, "params": params})
             try:
-                process.stdin.write(payload + b"\n")
-                await process.stdin.drain()
+                await self._write(process, payload)
             except (BrokenPipeError, ConnectionResetError) as exc:
                 await self.close()
                 raise ProviderCrashedError(
                     f"provider {self._config.engine} closed stdio during {method}"
                 ) from exc
-            except asyncio.CancelledError:
-                await self.close()
-                raise
+
+    def _encode(self, message: Mapping[str, object]) -> bytes:
+        payload = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if len(payload) > self._config.max_stdout_bytes:
+            raise ProviderProtocolError("provider request exceeds protocol size limit")
+        return payload
+
+    @staticmethod
+    async def _write(process: asyncio.subprocess.Process, payload: bytes) -> None:
+        assert process.stdin is not None
+        process.stdin.write(payload + b"\n")
+        await process.stdin.drain()
+
+    async def _decode_response(self, line: bytes, method: str) -> Mapping[str, Any]:
+        process = self._process
+        assert process is not None
+        if not line:
+            return_code = await process.wait()
+            detail = self.stderr.strip()
+            await self.close()
+            raise ProviderCrashedError(
+                f"provider {self._config.engine} exited {return_code} during {method}: {detail}"
+            )
+        if len(line) > self._config.max_stdout_bytes or not line.endswith(b"\n"):
+            await self.close()
+            raise ProviderProtocolError("provider emitted an oversized or unframed response")
+        try:
+            response: Any = json.loads(line)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            await self.close()
+            raise ProviderProtocolError("provider emitted invalid JSON-RPC") from exc
+        if not isinstance(response, dict):
+            await self.close()
+            raise ProviderProtocolError("provider emitted a non-object JSON-RPC response")
+        return response
 
     async def close(self) -> None:
         process = self._process

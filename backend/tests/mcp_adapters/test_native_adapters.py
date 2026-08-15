@@ -14,7 +14,7 @@ from app.mcp.lockfile import McpLock
 from app.mcp.types import ProviderProcessConfig
 from app.mcp.workspace import IsolatedWorkspaceManager
 
-FAKE_NATIVE = Path(__file__).parents[1] / "fixtures" / "fake_native_mcp_server.py"
+FAKE_NATIVE = Path(__file__).parents[1] / "fixtures" / "fake_obsidian_arrowhead_server.py"
 
 
 def make_lock(tmp_path: Path) -> McpLock:
@@ -49,7 +49,7 @@ def make_lock(tmp_path: Path) -> McpLock:
     return McpLock.load(lock_path)
 
 
-def make_vault(tmp_path: Path) -> tuple[Path, uuid.UUID, uuid.UUID]:
+def make_vault(tmp_path: Path, group_version: uuid.UUID) -> tuple[Path, uuid.UUID, uuid.UUID]:
     vault = tmp_path / "source-vault"
     (vault / "notes").mkdir(parents=True)
     (vault / "notes/runtime.md").write_text(
@@ -59,22 +59,26 @@ def make_vault(tmp_path: Path) -> tuple[Path, uuid.UUID, uuid.UUID]:
     second = uuid.uuid4()
     manifest_dir = vault / ".group-brain"
     manifest_dir.mkdir()
-    (manifest_dir / "chunks.json").write_text(
+    (manifest_dir / "chunk-manifest.json").write_text(
         json.dumps(
             {
-                "schemaVersion": 1,
-                "chunks": [
+                "manifestVersion": 1,
+                "groupVersionId": str(group_version),
+                "files": [
                     {
-                        "chunkId": str(first),
                         "path": "notes/runtime.md",
-                        "lineStart": 1,
-                        "lineEnd": 2,
-                    },
-                    {
-                        "chunkId": str(second),
-                        "path": "notes/runtime.md",
-                        "lineStart": 3,
-                        "lineEnd": 4,
+                        "chunks": [
+                            {
+                                "chunkId": str(first),
+                                "lineStart": 1,
+                                "lineEnd": 2,
+                            },
+                            {
+                                "chunkId": str(second),
+                                "lineStart": 3,
+                                "lineEnd": 4,
+                            },
+                        ],
                     },
                 ],
             }
@@ -104,8 +108,8 @@ async def test_obsidian_adapter_invokes_tantivy_and_maps_exact_line(tmp_path: Pa
         make_lock(tmp_path),
         workspaces,
     )
-    source, _first, second = make_vault(tmp_path)
     group_version = uuid.uuid4()
+    source, _first, second = make_vault(tmp_path, group_version)
     workspace = workspaces.prepare(group_version, adapter.engine, source)
     configured = adapter.process_config(workspace)
     assert configured.environment["OBSIDIAN_EMBEDDINGS"] == "false"
@@ -140,8 +144,8 @@ async def test_arrowhead_adapter_owns_fts_only_daemon_and_maps_note_chunks(
         make_lock(tmp_path),
         workspaces,
     )
-    source, first, second = make_vault(tmp_path)
     group_version = uuid.uuid4()
+    source, first, second = make_vault(tmp_path, group_version)
     workspace = workspaces.prepare(group_version, adapter.engine, source)
     try:
         artifact = await adapter.build(group_version, workspace)

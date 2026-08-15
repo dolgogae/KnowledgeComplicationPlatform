@@ -7,13 +7,14 @@ import json
 import os
 import signal
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.mcp.adapters.descriptors import ARROWHEAD
-from app.mcp.adapters.manifest import FrozenVaultChunkManifest
-from app.mcp.adapters.native import AuxiliaryProcess, NativeLexicalMcpAdapter
-from app.mcp.adapters.parsers import NativeSearchHit, parse_arrowhead_search
+from app.mcp.adapters.manifest import ChunkManifest
+from app.mcp.adapters.parsers import ProviderSearchHit, parse_arrowhead_search
+from app.mcp.adapters.rust_native import AuxiliaryProcess, RustLexicalMcpAdapter
 from app.mcp.errors import LockValidationError, ProviderCrashedError, ProviderTimeoutError
 from app.mcp.lockfile import McpLock
 from app.mcp.types import ProviderProcessConfig
@@ -74,7 +75,7 @@ class ManagedArrowheadDaemon(AuxiliaryProcess):
         cls,
         config: ArrowheadDaemonConfig,
         workspace: Path,
-        manifest: FrozenVaultChunkManifest,
+        manifest: ChunkManifest,
         timeout_seconds: float,
     ) -> ManagedArrowheadDaemon:
         stderr = bytearray()
@@ -106,7 +107,7 @@ class ManagedArrowheadDaemon(AuxiliaryProcess):
         stderr_task = asyncio.create_task(capture())
         daemon = cls(config, process, stderr_task, stderr)
         try:
-            await daemon._wait_until_indexed(workspace, manifest.note_count, timeout_seconds)
+            await daemon._wait_until_indexed(workspace, len(manifest.files), timeout_seconds)
         except BaseException:
             await daemon.close()
             raise
@@ -156,7 +157,7 @@ class ManagedArrowheadDaemon(AuxiliaryProcess):
             await self._stderr_task
 
 
-class ArrowheadAdapter(NativeLexicalMcpAdapter):
+class ArrowheadAdapter(RustLexicalMcpAdapter):
     """Arrowhead v0.11.6 FTS5 adapter with an owned lexical-only daemon."""
 
     def __init__(
@@ -190,9 +191,7 @@ class ArrowheadAdapter(NativeLexicalMcpAdapter):
             ),
         )
 
-    async def start_auxiliary(
-        self, workspace: Path, manifest: FrozenVaultChunkManifest
-    ) -> AuxiliaryProcess:
+    async def start_auxiliary(self, workspace: Path, manifest: ChunkManifest) -> AuxiliaryProcess:
         return await ManagedArrowheadDaemon.start(
             self._daemon_config,
             workspace,
@@ -200,7 +199,7 @@ class ArrowheadAdapter(NativeLexicalMcpAdapter):
             self._config.benchmark_timeout_seconds,
         )
 
-    def parse_search(self, value: object) -> tuple[NativeSearchHit, ...]:
+    def parse_search(self, value: Mapping[str, object]) -> tuple[ProviderSearchHit, ...]:
         return parse_arrowhead_search(value)
 
     def search_arguments(self, query: str) -> dict[str, object]:

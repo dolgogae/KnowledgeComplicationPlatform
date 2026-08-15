@@ -2,108 +2,122 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from app.mcp.errors import ProviderProtocolError, WorkspaceSecurityError
+from app.mcp.errors import ProviderProtocolError
 
-MANIFEST_RELATIVE_PATH = Path(".group-brain/chunks.json")
+MANIFEST_RELATIVE_PATH = Path(".group-brain/chunk-manifest.json")
+MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 
 
-def normalize_vault_path(value: str) -> str:
-    if not value or "\\" in value:
-        raise ProviderProtocolError("provider returned an invalid Vault path")
-    path = PurePosixPath(value.removeprefix("./"))
-    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
-        raise ProviderProtocolError("provider returned an escaping Vault path")
+def normalize_manifest_path(value: str) -> str:
+    if "\\" in value or len(value.encode("utf-8")) > 1_024 or any(ord(char) < 32 for char in value):
+        raise ProviderProtocolError("provider path must use POSIX separators")
+    path = PurePosixPath(value)
+    if (
+        not value
+        or path.is_absolute()
+        or path.suffix.casefold() != ".md"
+        or any(part in {"", ".", ".."} or part.startswith(".") for part in path.parts)
+    ):
+        raise ProviderProtocolError("provider returned an unsafe Markdown path")
     return path.as_posix()
 
 
 @dataclass(frozen=True, slots=True)
 class ManifestChunk:
     chunk_id: uuid.UUID
-    path: str
     line_start: int
     line_end: int
 
 
-class FrozenVaultChunkManifest:
-    """Trusted path/line-to-canonical-chunk mapping shipped with a frozen Vault."""
+@dataclass(frozen=True, slots=True)
+class ManifestFile:
+    path: str
+    chunks: tuple[ManifestChunk, ...]
 
-    def __init__(self, vault_root: Path, chunks: tuple[ManifestChunk, ...]) -> None:
-        self.vault_root = vault_root
-        grouped: dict[str, list[ManifestChunk]] = defaultdict(list)
-        for chunk in chunks:
-            grouped[chunk.path].append(chunk)
-        self._by_path = {
-            path: tuple(sorted(values, key=lambda item: (item.line_start, str(item.chunk_id))))
-            for path, values in grouped.items()
-        }
+
+@dataclass(frozen=True, slots=True)
+class ChunkManifest:
+    group_version_id: uuid.UUID
+    files: tuple[ManifestFile, ...]
 
     @classmethod
-    def load(cls, vault_root: Path) -> FrozenVaultChunkManifest:
-        root = vault_root.resolve(strict=True)
-        path = root / MANIFEST_RELATIVE_PATH
+    def load(cls, workspace: Path, expected_version: uuid.UUID) -> ChunkManifest:
+        path = workspace / MANIFEST_RELATIVE_PATH
         try:
+            if path.is_symlink() or not path.is_file():
+                raise ProviderProtocolError("provider workspace has no trusted chunk manifest")
+            if path.stat().st_size > MAX_MANIFEST_BYTES:
+                raise ProviderProtocolError("provider chunk manifest exceeds size limit")
             raw: Any = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            raise ProviderProtocolError(
-                f"frozen Vault chunk manifest is unavailable: {exc}"
-            ) from exc
-        if not isinstance(raw, dict) or raw.get("schemaVersion") != 1:
-            raise ProviderProtocolError("unsupported frozen Vault chunk manifest")
-        raw_chunks = raw.get("chunks")
-        if not isinstance(raw_chunks, list) or not raw_chunks:
-            raise ProviderProtocolError("frozen Vault chunk manifest has no chunks")
+            raise ProviderProtocolError(f"cannot read provider chunk manifest: {exc}") from exc
+        if not isinstance(raw, dict) or raw.get("manifestVersion") != 1:
+            raise ProviderProtocolError("unsupported provider chunk manifest")
+        try:
+            group_version_id = uuid.UUID(str(raw["groupVersionId"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProviderProtocolError("chunk manifest has an invalid Group version") from exc
+        if group_version_id != expected_version:
+            raise ProviderProtocolError("chunk manifest belongs to another Group version")
+        raw_files = raw.get("files")
+        if not isinstance(raw_files, list):
+            raise ProviderProtocolError("chunk manifest files must be a list")
 
-        chunks: list[ManifestChunk] = []
-        seen: set[uuid.UUID] = set()
-        for value in raw_chunks:
-            if not isinstance(value, dict):
-                raise ProviderProtocolError("invalid frozen Vault chunk entry")
-            try:
-                chunk_id = uuid.UUID(str(value["chunkId"]))
-                relative = normalize_vault_path(str(value["path"]))
-                line_start = int(value["lineStart"])
-                line_end = int(value["lineEnd"])
-            except (KeyError, TypeError, ValueError) as exc:
-                raise ProviderProtocolError("invalid frozen Vault chunk entry") from exc
-            if chunk_id in seen or line_start < 1 or line_end < line_start:
-                raise ProviderProtocolError("invalid or duplicate frozen Vault chunk entry")
-            note_path = root / relative
-            try:
-                resolved = note_path.resolve(strict=True)
-                resolved.relative_to(root)
-            except (OSError, ValueError) as exc:
-                raise WorkspaceSecurityError("manifest note escapes the frozen Vault") from exc
-            if note_path.is_symlink() or not resolved.is_file() or resolved.suffix.lower() != ".md":
-                raise WorkspaceSecurityError("manifest chunks must reference Markdown files")
-            seen.add(chunk_id)
-            chunks.append(ManifestChunk(chunk_id, relative, line_start, line_end))
-        return cls(root, tuple(chunks))
+        files: list[ManifestFile] = []
+        seen_paths: set[str] = set()
+        seen_chunks: set[uuid.UUID] = set()
+        for raw_file in raw_files:
+            if not isinstance(raw_file, dict) or not isinstance(raw_file.get("path"), str):
+                raise ProviderProtocolError("chunk manifest file entry is invalid")
+            normalized_path = normalize_manifest_path(raw_file["path"])
+            if normalized_path in seen_paths:
+                raise ProviderProtocolError("chunk manifest contains a duplicate path")
+            seen_paths.add(normalized_path)
+            raw_chunks = raw_file.get("chunks")
+            if not isinstance(raw_chunks, list) or not raw_chunks:
+                raise ProviderProtocolError("chunk manifest file requires chunk spans")
+            chunks: list[ManifestChunk] = []
+            for raw_chunk in raw_chunks:
+                if not isinstance(raw_chunk, dict):
+                    raise ProviderProtocolError("chunk manifest span is invalid")
+                try:
+                    chunk_id = uuid.UUID(str(raw_chunk["chunkId"]))
+                    line_start = raw_chunk["lineStart"]
+                    line_end = raw_chunk["lineEnd"]
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise ProviderProtocolError("chunk manifest span is invalid") from exc
+                if (
+                    isinstance(line_start, bool)
+                    or isinstance(line_end, bool)
+                    or not isinstance(line_start, int)
+                    or not isinstance(line_end, int)
+                    or line_start < 1
+                    or line_end < line_start
+                    or chunk_id in seen_chunks
+                ):
+                    raise ProviderProtocolError("chunk manifest span is invalid")
+                seen_chunks.add(chunk_id)
+                chunks.append(ManifestChunk(chunk_id, line_start, line_end))
+            files.append(
+                ManifestFile(
+                    normalized_path,
+                    tuple(sorted(chunks, key=lambda item: (item.line_start, str(item.chunk_id)))),
+                )
+            )
+        return cls(group_version_id, tuple(sorted(files, key=lambda item: item.path)))
 
-    @property
-    def chunk_count(self) -> int:
-        return sum(len(chunks) for chunks in self._by_path.values())
-
-    @property
-    def note_count(self) -> int:
-        return len(self._by_path)
-
-    def resolve(self, path: str, lines: tuple[int, ...] = ()) -> tuple[ManifestChunk, ...]:
-        normalized = normalize_vault_path(path)
-        chunks = self._by_path.get(normalized)
-        if chunks is None and not PurePosixPath(normalized).suffix:
-            chunks = self._by_path.get(f"{normalized}.md")
-        if chunks is None:
-            return ()
-        if not lines:
-            return chunks
-        selected = tuple(
-            chunk
-            for chunk in chunks
-            if any(chunk.line_start <= line <= chunk.line_end for line in lines)
+    def chunks_for(self, raw_path: str, line: int | None = None) -> tuple[ManifestChunk, ...]:
+        path = normalize_manifest_path(raw_path)
+        entry = next((item for item in self.files if item.path == path), None)
+        if entry is None:
+            raise ProviderProtocolError("provider returned a path outside the chunk manifest")
+        if line is None or line < 1:
+            return entry.chunks
+        matching = tuple(
+            chunk for chunk in entry.chunks if chunk.line_start <= line <= chunk.line_end
         )
-        return selected or chunks[:1]
+        return matching or entry.chunks

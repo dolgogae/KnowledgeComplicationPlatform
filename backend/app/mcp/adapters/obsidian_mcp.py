@@ -1,17 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
 from app.mcp.adapters.descriptors import OBSIDIAN_MCP
-from app.mcp.adapters.native import NativeLexicalMcpAdapter
-from app.mcp.adapters.parsers import NativeSearchHit, parse_obsidian_search
+from app.mcp.adapters.parsers import ProviderSearchHit, parse_obsidian_search
+from app.mcp.adapters.rust_native import RustLexicalMcpAdapter
 from app.mcp.lockfile import McpLock
 from app.mcp.types import ProviderProcessConfig
 from app.mcp.workspace import IsolatedWorkspaceManager
 
 
-class ObsidianMcpAdapter(NativeLexicalMcpAdapter):
+class ObsidianMcpAdapter(RustLexicalMcpAdapter):
     """obsidian-mcp v2.3.2 Tantivy-only adapter."""
 
     def __init__(
@@ -43,7 +44,7 @@ class ObsidianMcpAdapter(NativeLexicalMcpAdapter):
             environment=environment,
         )
 
-    def parse_search(self, value: object) -> tuple[NativeSearchHit, ...]:
+    def parse_search(self, value: Mapping[str, object]) -> tuple[ProviderSearchHit, ...]:
         return parse_obsidian_search(value)
 
     def search_arguments(self, query: str) -> dict[str, object]:

@@ -2,7 +2,7 @@
 
 The MVP adapters use only lexical search. They never call a provider semantic or hybrid tool and
 never return native note bodies or previews. Native note-level/path-level hits are mapped through
-the frozen Vault's `.group-brain/chunks.json` manifest to canonical Group Brain chunk IDs.
+the frozen Vault's `.group-brain/chunk-manifest.json` manifest to canonical Group Brain chunk IDs.
 
 ## Verified source identities
 
@@ -24,7 +24,7 @@ Rust 1.88 or newer is required because Arrowhead v0.11.6 declares Rust 1.88. Bui
 absolute, access-controlled cache and write evidence outside the repository:
 
 ```sh
-./scripts/install-mcp-providers.sh \
+./scripts/install-obsidian-arrowhead-providers.sh \
   --cache /var/lib/group-brain/mcp-vendor \
   --output /var/lib/group-brain/mcp-vendor/build-evidence.json
 ```

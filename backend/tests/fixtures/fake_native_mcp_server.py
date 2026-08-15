@@ -1,126 +1,124 @@
-#!/usr/bin/env python3
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
-import time
-import uuid
 from pathlib import Path
 from typing import Any
 
 
-def run_daemon(unknown: list[str]) -> None:
-    vault = Path(unknown[unknown.index("--vault") + 1])
-    model = unknown[unknown.index("--embedding-model") + 1]
-    if model != "none":
-        raise SystemExit(12)
-    status_dir = vault / ".arrowhead" / "daemon"
-    status_dir.mkdir(parents=True, exist_ok=True)
-    note_count = sum(1 for path in vault.rglob("*.md") if not path.is_symlink())
-    (status_dir / "status.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "indexed_notes": note_count,
-                "error_notes": 0,
-                "activity": {"state": "idle", "queued_jobs": 0},
-            }
-        ),
-        encoding="utf-8",
-    )
-    while True:
-        time.sleep(60)
-
-
-def send(request_id: object, result: object) -> None:
-    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": request_id, "result": result}) + "\n")
+def emit(message: object) -> None:
+    sys.stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
     sys.stdout.flush()
 
 
-def run_mcp(role: str, variant: str) -> None:
-    if role == "obsidian":
-        expected = {
-            "OBSIDIAN_EMBEDDINGS": "false",
-            "OBSIDIAN_TANTIVY": "true",
-            "OBSIDIAN_TOOLS": "search_text,vault_info",
-            "OBSIDIAN_WATCH": "false",
+parser = argparse.ArgumentParser()
+parser.add_argument("--engine", choices=("mcpvault", "vaultforge"), required=True)
+parser.add_argument("--variant", default="compact")
+parser.add_argument("--read-only", action="store_true")
+arguments, remaining = parser.parse_known_args()
+if len(remaining) != 1:
+    raise SystemExit("exactly one workspace is required")
+workspace = Path(remaining[0])
+
+for line in sys.stdin:
+    request: dict[str, Any] = json.loads(line)
+    if "id" not in request:
+        continue
+    request_id = request["id"]
+    method = request.get("method")
+    if method == "initialize":
+        result: object = {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": arguments.engine, "version": "fixture"},
         }
-        if any(os.environ.get(key) != value for key, value in expected.items()):
-            raise SystemExit(13)
-    for line in sys.stdin:
-        request: dict[str, Any] = json.loads(line)
-        if "id" not in request:
-            continue
-        method = request.get("method")
-        if method == "initialize":
-            send(
-                request["id"],
+    elif method == "tools/list":
+        tools = (
+            ["search_notes"]
+            if arguments.engine == "mcpvault"
+            else [
+                "smart_search",
+                "search_reindex",
+            ]
+        )
+        result = {
+            "tools": [
+                {"name": name, "description": name, "inputSchema": {"type": "object"}}
+                for name in tools
+            ]
+        }
+    elif method == "tools/call":
+        emit(
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/message",
+                "params": {"level": "info", "data": "fixture progress"},
+            }
+        )
+        tool = request.get("params", {}).get("name")
+        if tool == "search_reindex":
+            cache = workspace / ".vaultforge" / "search-index.json"
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text('{"fixture":true}', encoding="utf-8")
+            result = {"content": [{"type": "text", "text": '{"indexed":1}'}]}
+        elif tool == "search_notes":
+            compact = [{"p": "runtime.md", "t": "Runtime", "ex": "PRIVATE", "mc": 3, "ln": 3}]
+            verbose = [
                 {
-                    "protocolVersion": request["params"]["protocolVersion"],
-                    "serverInfo": {"name": role, "version": "test"},
-                    "capabilities": {"tools": {}},
-                },
-            )
-        elif method == "tools/list":
-            tool = "search_text" if role == "obsidian" else "search_fts"
-            send(request["id"], {"tools": [{"name": tool, "inputSchema": {}}]})
-        elif method == "ping":
-            send(request["id"], {})
-        elif method == "tools/call" and role == "obsidian":
-            result = [
-                {
-                    "path": "notes/runtime.md",
-                    "score": 8.5,
-                    "matches": [
-                        {
-                            "line": 3,
-                            "context": "PRIVATE FULL NOTE CONTENT",
-                            "match_start": 0,
-                            "match_end": 7,
-                        }
-                    ],
+                    "path": "runtime.md",
+                    "title": "Runtime",
+                    "excerpt": "PRIVATE",
+                    "matchCount": 3,
+                    "lineNumber": 3,
                 }
             ]
-            send(
-                request["id"],
-                {"content": [{"type": "text", "text": json.dumps(result)}]},
-            )
-        elif method == "tools/call" and role == "arrowhead":
-            key = "structured_content" if variant == "snake" else "structuredContent"
-            send(
-                request["id"],
+            if arguments.variant == "structured":
+                result = {
+                    "structuredContent": {"results": verbose},
+                    "content": [{"type": "text", "text": "FULL PRIVATE NOTE"}],
+                }
+            else:
+                result = {"content": [{"type": "text", "text": json.dumps(compact)}]}
+        elif tool == "smart_search":
+            hits = [
                 {
-                    key: {
-                        "total": 1,
-                        "results": [
-                            {
-                                "noteId": str(uuid.UUID(int=99)),
-                                "relativePath": "notes/runtime.md",
-                                "score": 0.7,
-                                "bm25": 3.25,
-                                "preview": "PRIVATE FULL NOTE CONTENT",
-                            }
-                        ],
-                    },
-                    "content": [],
-                },
-            )
+                    "path": "runtime.md",
+                    "title": "Runtime",
+                    "score": 0.91,
+                    "snippet": "FULL PRIVATE NOTE",
+                    "tags": [],
+                }
+            ]
+            if arguments.variant == "legacy":
+                result = {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {"results": [{"path": "runtime.md", "match_count": 4}]}
+                            ),
+                        }
+                    ]
+                }
+            else:
+                result = {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps({"query": "java", "count": 1, "hits": hits}),
+                        }
+                    ]
+                }
         else:
-            raise SystemExit(14)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("--role", required=True)
-    parser.add_argument("--variant", default="camel")
-    args, unknown = parser.parse_known_args()
-    if args.role == "daemon":
-        run_daemon(unknown)
+            result = {"content": [{"type": "text", "text": "unknown tool"}], "isError": True}
     else:
-        run_mcp(args.role, args.variant)
-
-
-if __name__ == "__main__":
-    main()
+        emit(
+            {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {"code": -32601, "message": "unknown method"},
+            }
+        )
+        continue
+    emit({"jsonrpc": "2.0", "id": request_id, "result": result})
