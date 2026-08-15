@@ -50,10 +50,10 @@ test: guard-node guard-python
 
 e2e: guard-python
 	@test -x $(VENV)/bin/pytest || { echo >&2 "Python dependencies are missing; run make bootstrap."; exit 2; }
-	cd backend && ../$(VENV)/bin/pytest tests/e2e
+	cd backend && $(abspath $(VENV))/bin/pytest tests/e2e
 
 demo: guard-python
-	PYTHON=$(VENV)/bin/python ./scripts/demo-e2e.sh
+	PYTHON=$(abspath $(VENV))/bin/python ./scripts/demo-e2e.sh
 
 demo-stack: guard-docker
 	docker compose --env-file .env.example up --build
