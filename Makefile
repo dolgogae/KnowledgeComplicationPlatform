@@ -1,10 +1,11 @@
 SHELL := /bin/sh
 PYTHON ?= python3.12
 VENV := .venv
+RELEASE_ENV ?= .env.production
 
 .DEFAULT_GOAL := help
 
-.PHONY: help guard-node guard-python guard-docker bootstrap check test e2e demo down logs migrate
+.PHONY: help guard-node guard-python guard-docker bootstrap check test e2e demo down logs migrate release-config release release-down release-logs backup restore restore-apply
 
 help:
 	@echo "Group Brain development commands"
@@ -13,6 +14,9 @@ help:
 	@echo "  make test       Run workspace and backend unit tests"
 	@echo "  make e2e        Validate the current Compose-based E2E harness"
 	@echo "  make demo       Build and start the local demo stack"
+	@echo "  make release    Validate and start the HTTPS production stack"
+	@echo "  make backup BACKUP_DIR=/absolute/new/path"
+	@echo "  make restore BACKUP_DIR=/absolute/path  Validate and dry-run restore"
 
 guard-node:
 	@command -v node >/dev/null 2>&1 || { echo >&2 "Node.js 22+ is required."; exit 2; }
@@ -28,7 +32,7 @@ guard-docker:
 	@docker compose version >/dev/null 2>&1 || { echo >&2 "Docker Compose v2 is required."; exit 2; }
 
 bootstrap: guard-node guard-python
-	npm install --package-lock=false
+	npm ci
 	$(PYTHON) -m venv $(VENV)
 	$(VENV)/bin/python -m pip install --upgrade pip
 	$(VENV)/bin/python -m pip install -e './backend[dev]'
@@ -62,3 +66,29 @@ logs: guard-docker
 
 migrate: guard-docker
 	docker compose --env-file .env.example run --rm api alembic upgrade head
+
+release-config: guard-docker
+	@test -f "$(RELEASE_ENV)" || { echo >&2 "Missing $(RELEASE_ENV); see docs/operations-runbook.md."; exit 2; }
+	docker compose --env-file "$(RELEASE_ENV)" -f docker-compose.prod.yml config --quiet
+
+release: release-config
+	docker compose --env-file "$(RELEASE_ENV)" -f docker-compose.prod.yml up -d --build --wait
+
+release-down: guard-docker
+	docker compose --env-file "$(RELEASE_ENV)" -f docker-compose.prod.yml down
+
+release-logs: guard-docker
+	docker compose --env-file "$(RELEASE_ENV)" -f docker-compose.prod.yml logs --follow
+
+backup: guard-docker
+	@test -n "$(BACKUP_DIR)" || { echo >&2 "Set BACKUP_DIR to a new absolute directory."; exit 2; }
+	KCP_RELEASE_ENV_FILE="$(abspath $(RELEASE_ENV))" ./scripts/backup-release.sh --output-dir "$(BACKUP_DIR)"
+
+restore:
+	@test -n "$(BACKUP_DIR)" || { echo >&2 "Set BACKUP_DIR to an absolute backup directory."; exit 2; }
+	KCP_RELEASE_ENV_FILE="$(abspath $(RELEASE_ENV))" ./scripts/restore-release.sh --backup-dir "$(BACKUP_DIR)"
+
+restore-apply: guard-docker
+	@test -n "$(BACKUP_DIR)" || { echo >&2 "Set BACKUP_DIR to an absolute backup directory."; exit 2; }
+	@test "$(CONFIRM)" = "REPLACE_GROUP_BRAIN_DATA" || { echo >&2 "Set CONFIRM=REPLACE_GROUP_BRAIN_DATA."; exit 2; }
+	KCP_RELEASE_ENV_FILE="$(abspath $(RELEASE_ENV))" ./scripts/restore-release.sh --backup-dir "$(BACKUP_DIR)" --apply --confirm "$(CONFIRM)"

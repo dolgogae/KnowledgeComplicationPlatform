@@ -1,20 +1,26 @@
 FROM node:22-alpine AS dependencies
 WORKDIR /workspace
 COPY package.json ./
+COPY package-lock.json ./
 COPY apps/web/package.json apps/web/package.json
 COPY apps/obsidian-plugin/package.json apps/obsidian-plugin/package.json
-RUN npm install --package-lock=false
+COPY packages/contracts/package.json packages/contracts/package.json
+RUN npm ci
 
 FROM dependencies AS builder
 COPY apps/web apps/web
 RUN npm run build --workspace @group-brain/web
 
+FROM dependencies AS production-dependencies
+RUN npm prune --omit=dev
+
 FROM node:22-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /workspace
-COPY --from=dependencies /workspace/node_modules node_modules
-COPY package.json ./
-COPY apps/web/package.json apps/web/package.json
-COPY --from=builder /workspace/apps/web/.next apps/web/.next
+COPY --from=production-dependencies --chown=node:node /workspace/node_modules node_modules
+COPY --chown=node:node package.json ./
+COPY --chown=node:node apps/web/package.json apps/web/package.json
+COPY --from=builder --chown=node:node /workspace/apps/web/.next apps/web/.next
+USER node
 EXPOSE 3000
 CMD ["npm", "run", "start", "--workspace", "@group-brain/web"]

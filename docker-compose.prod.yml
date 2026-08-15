@@ -1,30 +1,66 @@
 name: group-brain
 
+x-json-logging: &json-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 x-backend: &backend
   build:
-    context: ./backend
+    context: .
+    dockerfile: backend/Dockerfile.prod
   restart: unless-stopped
+  init: true
   read_only: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
   tmpfs:
-    - /tmp:size=64m
+    - /tmp:size=64m,mode=1777
   environment: &backend-environment
     KCP_ENVIRONMENT: production
     KCP_DATABASE_URL_FILE: /run/secrets/database_url
     KCP_LOG_LEVEL: ${KCP_LOG_LEVEL:-INFO}
     KCP_DEMO_MODE: "false"
+    KCP_SESSION_COOKIE_SECURE: "true"
     KCP_OBJECT_STORE_PATH: /var/lib/group-brain/objects
+    KCP_PROVIDER_WORKSPACE_PATH: /var/lib/group-brain/providers
+    KCP_GITHUB_CLIENT_ID_FILE: /run/secrets/github_client_id
+    KCP_GITHUB_CLIENT_SECRET_FILE: /run/secrets/github_client_secret
+    KCP_AI_PROVIDER: ${KCP_AI_PROVIDER:-fake}
+    KCP_OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+    KCP_OPENAI_BASE_URL: ${KCP_OPENAI_BASE_URL:-https://api.openai.com/v1}
+    KCP_LLM_MODEL: ${KCP_LLM_MODEL:-gpt-5.6-luna}
+    KCP_EMBEDDING_MODEL: ${KCP_EMBEDDING_MODEL:-text-embedding-3-small}
+    KCP_PROVIDER_TIMEOUT_SECONDS: "60"
+    KCP_MCP_STARTUP_TIMEOUT_SECONDS: "30"
+    KCP_MCP_QUERY_TIMEOUT_SECONDS: "60"
+    KCP_MCP_BENCHMARK_TIMEOUT_SECONDS: "300"
+    KCP_COMPILE_CONCURRENCY: "1"
+    KCP_MCP_NODE_RUNTIME_ROOT: /opt/group-brain/providers/npm-runtime
   secrets:
     - database_url
+    - github_client_id
+    - github_client_secret
+    - openai_api_key
   depends_on:
     db:
       condition: service_healthy
   volumes:
     - object-store:/var/lib/group-brain/objects
+    - provider-workspaces:/var/lib/group-brain/providers
+  logging: *json-logging
+  stop_grace_period: 30s
 
 services:
   db:
     image: pgvector/pgvector:0.8.0-pg16
     restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-group_brain}
       POSTGRES_USER: ${POSTGRES_USER:-group_brain}
@@ -36,73 +72,139 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 20s
     mem_limit: 2g
-    cpus: "1.0"
+    cpus: "0.75"
+    pids_limit: 256
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /var/run/postgresql:size=16m,uid=999,gid=999,mode=0775
+    expose:
+      - "5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    logging: *json-logging
+    stop_grace_period: 60s
 
   api:
     <<: *backend
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 12
+      start_period: 20s
     mem_limit: 1g
-    cpus: "1.0"
+    cpus: "0.75"
+    pids_limit: 256
+    expose:
+      - "8000"
+    volumes:
+      - object-store:/var/lib/group-brain/objects
 
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     mem_limit: 2g
-    cpus: "1.0"
+    cpus: "2.0"
+    pids_limit: 512
+    volumes:
+      - object-store:/var/lib/group-brain/objects:ro
+      - provider-workspaces:/var/lib/group-brain/providers
 
   web:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
+    init: true
     read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     tmpfs:
-      - /tmp:size=64m
+      - /tmp:size=64m,mode=1777
+      - /workspace/apps/web/.next/cache:size=64m,mode=1777
     environment:
       NEXT_PUBLIC_API_BASE_URL: ""
+      NEXT_TELEMETRY_DISABLED: "1"
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
     mem_limit: 768m
-    cpus: "0.5"
+    cpus: "0.25"
+    pids_limit: 128
+    expose:
+      - "3000"
+    logging: *json-logging
 
   caddy:
-    image: caddy:2.9-alpine
+    image: caddy:2.9.1-alpine
     restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
     environment:
-      APP_ADDRESS: ${DOMAIN:?Set DOMAIN to the public hostname}
+      APP_ADDRESS: ${DOMAIN:?Set DOMAIN to the public HTTPS hostname}
     depends_on:
       api:
         condition: service_healthy
       web:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--output-document=/dev/null", "http://localhost:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     ports:
       - "80:80"
       - "443:443"
       - "443:443/udp"
     mem_limit: 256m
-    cpus: "0.5"
+    cpus: "0.25"
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=32m,mode=1777
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    logging: *json-logging
 
 secrets:
   database_url:
     file: ${DATABASE_URL_FILE:-./secrets/database_url.txt}
   postgres_password:
     file: ${POSTGRES_PASSWORD_FILE:-./secrets/postgres_password.txt}
+  github_client_id:
+    file: ${GITHUB_CLIENT_ID_FILE:-./secrets/github_client_id.txt}
+  github_client_secret:
+    file: ${GITHUB_CLIENT_SECRET_FILE:-./secrets/github_client_secret.txt}
+  openai_api_key:
+    file: ${OPENAI_API_KEY_FILE:-./secrets/openai_api_key.txt}
 
 volumes:
   caddy-config:
   caddy-data:
   object-store:
   postgres-data:
+  provider-workspaces:
