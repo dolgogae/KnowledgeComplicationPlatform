@@ -90,3 +90,9 @@ class IsolatedWorkspaceManager:
         if provider_root.parent == self.root.resolve(strict=True):
             raise WorkspaceSecurityError("refusing to destroy a version root")
         shutil.rmtree(provider_root)
+
+    def discard(self, group_version_id: uuid.UUID, engine: str) -> None:
+        """Remove only a known, incomplete provider workspace after build failure."""
+        workspace = self.workspace_for(group_version_id, engine)
+        if workspace.exists():
+            self.destroy(workspace)

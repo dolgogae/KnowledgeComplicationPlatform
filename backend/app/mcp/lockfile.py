@@ -48,7 +48,9 @@ class McpLock:
             version = value.get("version")
             verified = value.get("verified")
             sha256 = artifact.get("sha256") if isinstance(artifact, dict) else None
-            if not all(isinstance(item, str) and item for item in (engine, version)):
+            if not isinstance(engine, str) or not engine:
+                raise LockValidationError("locked providers require id and version")
+            if not isinstance(version, str) or not version:
                 raise LockValidationError("locked providers require id and version")
             if verified is not True or not isinstance(commit, str) or not commit:
                 # Keep unresolved foundation entries loadable but impossible to launch.
