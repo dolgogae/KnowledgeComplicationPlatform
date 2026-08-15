@@ -1,0 +1,104 @@
+{
+  "lockVersion": 1,
+  "status": "verification-required",
+  "policy": {
+    "allowLatest": false,
+    "allowRuntimeNpxYes": false,
+    "transport": "stdio",
+    "productionRequiresVerifiedEntries": true,
+    "requiredVerification": [
+      "tag-resolves-to-recorded-commit",
+      "artifact-sha256-or-npm-integrity",
+      "controlled-install-smoke-test",
+      "license-and-security-review"
+    ]
+  },
+  "providers": [
+    {
+      "id": "obsidian-mcp",
+      "displayName": "obsidian-mcp",
+      "repository": "https://github.com/lstpsche/obsidian-mcp",
+      "version": "2.3.2",
+      "tag": "v2.3.2",
+      "commit": null,
+      "artifact": {
+        "kind": "unresolved",
+        "locator": null,
+        "sha256": null,
+        "npmIntegrity": null
+      },
+      "transport": "stdio",
+      "configuration": {
+        "semanticMode": "disabled",
+        "workspaceMode": "isolated-writable-frozen-copy"
+      },
+      "verified": false,
+      "verificationRequired": true,
+      "verificationNote": "Offline foundation lock only. Resolve v2.3.2 to an exact commit and record the controlled artifact checksum or npm integrity before installation or production use."
+    },
+    {
+      "id": "arrowhead",
+      "displayName": "Arrowhead",
+      "repository": "https://github.com/totocaster/arrowhead",
+      "version": "0.11.6",
+      "tag": "v0.11.6",
+      "commit": null,
+      "artifact": {
+        "kind": "unresolved",
+        "locator": null,
+        "sha256": null,
+        "npmIntegrity": null
+      },
+      "transport": "stdio",
+      "configuration": {
+        "semanticMode": "disabled",
+        "workspaceMode": "isolated-writable-frozen-copy"
+      },
+      "verified": false,
+      "verificationRequired": true,
+      "verificationNote": "Offline foundation lock only. Resolve v0.11.6 to an exact commit and record the controlled artifact checksum or npm integrity before installation or production use."
+    },
+    {
+      "id": "mcpvault",
+      "displayName": "MCPVault",
+      "repository": "https://github.com/bitbonsai/mcpvault",
+      "version": "0.15.0",
+      "tag": "0.15.0",
+      "commit": null,
+      "artifact": {
+        "kind": "unresolved",
+        "locator": null,
+        "sha256": null,
+        "npmIntegrity": null
+      },
+      "transport": "stdio",
+      "configuration": {
+        "workspaceMode": "isolated-writable-frozen-copy"
+      },
+      "verified": false,
+      "verificationRequired": true,
+      "verificationNote": "Offline foundation lock only. Confirm the upstream tag spelling for version 0.15.0, resolve it to an exact commit, and record the controlled artifact checksum or npm integrity before installation or production use."
+    },
+    {
+      "id": "vaultforge",
+      "displayName": "VaultForge",
+      "repository": "https://github.com/blacksmithers/vaultforge",
+      "version": "1.0.3",
+      "tag": "1.0.3",
+      "commit": null,
+      "artifact": {
+        "kind": "unresolved",
+        "locator": null,
+        "sha256": null,
+        "npmIntegrity": null
+      },
+      "transport": "stdio",
+      "configuration": {
+        "workspaceMode": "isolated-writable-frozen-copy"
+      },
+      "verified": false,
+      "verificationRequired": true,
+      "verificationNote": "Offline foundation lock only. Confirm the upstream tag spelling for version 1.0.3, resolve it to an exact commit, and record the controlled artifact checksum or npm integrity before installation or production use."
+    }
+  ]
+}
