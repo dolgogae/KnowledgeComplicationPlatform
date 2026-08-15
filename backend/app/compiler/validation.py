@@ -28,6 +28,8 @@ def validate_artifact(artifact: CompiledArtifact, source: CompileInput) -> None:
         raise CompilationValidationError("artifact input checksum does not match frozen input")
     if artifact.model_ids != source.model_ids:
         raise CompilationValidationError("artifact model identifiers do not match frozen input")
+    if artifact.configuration_checksums != source.configuration_checksums:
+        raise CompilationValidationError("artifact provider and calculation checksums are invalid")
     if (
         artifact.prompt_version != source.prompt_version
         or artifact.chunker_version != source.chunker_version

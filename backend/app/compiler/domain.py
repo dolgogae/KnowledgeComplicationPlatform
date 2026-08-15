@@ -135,6 +135,15 @@ class CompileInput:
         }
         return canonical_checksum(frozen)
 
+    @property
+    def configuration_checksums(self) -> tuple[tuple[str, str], ...]:
+        return (
+            ("models", canonical_checksum(self.model_ids)),
+            ("prompt", sha256_text(self.prompt_version)),
+            ("chunker", sha256_text(self.chunker_version)),
+            ("scoring", sha256_text(self.scoring_version)),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentRecord:
@@ -304,6 +313,7 @@ class CompiledArtifact:
     prompt_version: str
     chunker_version: str
     scoring_version: str
+    configuration_checksums: tuple[tuple[str, str], ...]
     documents: tuple[DocumentRecord, ...]
     chunks: tuple[ChunkRecord, ...]
     entities: tuple[EntityRecord, ...]

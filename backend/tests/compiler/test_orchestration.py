@@ -33,6 +33,14 @@ class PolicyChangingCompiler(KnowledgeCompiler):
         return artifact
 
 
+class DegradedCompiler(KnowledgeCompiler):
+    def compile(self, version_id: uuid.UUID, source: CompileInput) -> CompiledArtifact:
+        return replace(
+            super().compile(version_id, source),
+            degraded_engines=("arrowhead",),
+        )
+
+
 def test_ready_versions_are_immutable_and_activation_swaps_live_atomically() -> None:
     repository = InMemoryCompileRepository()
     group_id = uuid.UUID(int=700)
@@ -126,3 +134,21 @@ def test_terminal_version_cannot_transition_backwards() -> None:
         assert "invalid compile transition" in str(error)
     else:
         raise AssertionError("terminal Group Brain version was mutated")
+
+
+def test_valid_baseline_with_failed_adapter_activates_degraded_version() -> None:
+    repository = InMemoryCompileRepository()
+    group_id = uuid.UUID(int=704)
+    repository.put_group(
+        GroupCompileState(
+            group_id,
+            1,
+            (make_grant("alice", "Build service requires Java 17.\n"),),
+        )
+    )
+    coordinator = CompileCoordinator(repository, DegradedCompiler())
+    version = coordinator.run(coordinator.enqueue(group_id).id)
+
+    assert version.state == CompileState.READY_DEGRADED
+    assert version.degraded_engines == ("arrowhead",)
+    assert repository.get_group(group_id).live_version_id == version.id

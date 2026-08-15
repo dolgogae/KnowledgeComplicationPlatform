@@ -142,7 +142,11 @@ def _objects_conflict(left: str, right: str) -> bool:
         return java_left.group(1) != java_right.group(1)
     if {left, right} <= {"true", "false", "yes", "no"}:
         return True
-    return True
+    number_left = re.fullmatch(r"(?:version\s*)?(\d+(?:\.\d+)*)", left)
+    number_right = re.fullmatch(r"(?:version\s*)?(\d+(?:\.\d+)*)", right)
+    if number_left and number_right:
+        return number_left.group(1) != number_right.group(1)
+    return left == f"not {right}" or right == f"not {left}"
 
 
 class KnowledgeCompiler:
@@ -357,6 +361,7 @@ class KnowledgeCompiler:
             prompt_version=source.prompt_version,
             chunker_version=source.chunker_version,
             scoring_version=source.scoring_version,
+            configuration_checksums=source.configuration_checksums,
             documents=documents,
             chunks=chunks,
             entities=entity_records,

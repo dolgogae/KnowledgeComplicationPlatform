@@ -253,16 +253,19 @@ class InMemoryCompileRepository:
             return updated
 
     def activate(self, version_id: uuid.UUID) -> CompileVersionRecord:
-        current = self._versions[version_id]
-        if current.state != CompileState.VALIDATING or current.artifact is None:
-            raise ValueError("only a validated artifact can be activated")
-        ready_state = (
-            CompileState.READY_DEGRADED if current.artifact.degraded_engines else CompileState.READY
-        )
-        updated = self.transition_version(version_id, ready_state)
-        group = self._groups[current.group_id]
-        self._groups[current.group_id] = replace(group, live_version_id=version_id)
-        return updated
+        with self._mutex:
+            current = self._versions[version_id]
+            if current.state != CompileState.VALIDATING or current.artifact is None:
+                raise ValueError("only a validated artifact can be activated")
+            ready_state = (
+                CompileState.READY_DEGRADED
+                if current.artifact.degraded_engines
+                else CompileState.READY
+            )
+            updated = self.transition_version(version_id, ready_state)
+            group = self._groups[current.group_id]
+            self._groups[current.group_id] = replace(group, live_version_id=version_id)
+            return updated
 
 
 class CompileCoordinator:

@@ -68,6 +68,7 @@ def test_pipeline_preserves_provenance_conflicts_and_duplicate_independence() ->
     assert artifact.knowledge_dna.conflict_ratio == 1
     assert artifact.health.consistency == 0
     assert artifact.canonical_checksums
+    assert dict(artifact.configuration_checksums) == dict(source.configuration_checksums)
 
 
 def test_extraction_quote_not_in_source_discards_claim() -> None:
@@ -94,6 +95,40 @@ def test_extraction_quote_not_in_source_discards_claim() -> None:
     assert artifact.evidence == ()
     assert [item.reason for item in artifact.rejected_extractions] == ["QUOTE_NOT_FOUND"]
     validate_artifact(artifact, source)
+    assert artifact.health.score == 0
+    assert artifact.knowledge_dna.conflict_ratio == 0
+
+
+def test_semantic_near_duplicates_share_one_independent_source_cluster() -> None:
+    scripted_claim = ExtractedClaim(
+        subject="Build service",
+        predicate="requires",
+        object="Java 17",
+        quote="Build service requires Java 17.",
+    )
+    compiler = KnowledgeCompiler(
+        extraction_provider=DeterministicFakeExtractionProvider(
+            {"first.md": (scripted_claim,), "second.md": (scripted_claim,)}
+        )
+    )
+    shared = " ".join(f"term-{index}" for index in range(120))
+    first = f"{shared} Build service requires Java 17.\n"
+    second = f"{shared} additional Build service requires Java 17.\n"
+    source = make_input(
+        compiler,
+        make_grant("first", first, path="first.md"),
+        make_grant("second", second, path="second.md"),
+    )
+    artifact = compiler.compile(uuid.UUID(int=903), source)
+
+    assert len({document.source_cluster_id for document in artifact.documents}) == 1
+    claim = artifact.claims[0]
+    support = [
+        item
+        for item in artifact.evidence
+        if item.claim_id == claim.id and item.stance == EvidencePolarity.SUPPORTS
+    ]
+    assert sorted(item.independence for item in support) == [0.0, 1.0]
 
 
 def test_validator_rejects_tampered_provenance() -> None:
