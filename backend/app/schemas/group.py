@@ -70,6 +70,11 @@ class GroupDetail(GroupSummary):
     knowledge_dna: KnowledgeDna = Field(default_factory=KnowledgeDna)
 
 
+class GroupList(ApiModel):
+    items: list[GroupSummary]
+    next_cursor: str | None = None
+
+
 class MembershipRequest(ApiModel):
     message: str = Field(default="", max_length=500)
 
@@ -82,6 +87,10 @@ class MembershipView(ApiModel):
     state: MembershipState
     created_at: datetime
     decided_at: datetime | None = None
+
+
+class MembershipList(ApiModel):
+    items: list[MembershipView]
 
 
 class ContributionRequest(ApiModel):
@@ -99,6 +108,10 @@ class ContributionView(ApiModel):
     decided_at: datetime | None = None
 
 
+class ContributionList(ApiModel):
+    items: list[ContributionView]
+
+
 class CompileJobView(ApiModel):
     id: uuid.UUID
     group_id: uuid.UUID
@@ -107,3 +120,8 @@ class CompileJobView(ApiModel):
     attempt: int = Field(ge=0)
     available_at: datetime
     created_at: datetime
+
+
+class GroupVersionList(ApiModel):
+    items: list[GroupVersionView]
+    next_cursor: str | None = None
