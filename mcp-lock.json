@@ -20,7 +20,8 @@
       "repository": "https://github.com/lstpsche/obsidian-mcp",
       "version": "2.3.2",
       "tag": "v2.3.2",
-      "commit": null,
+      "tagObject": "a89817009cee7388bdeabf9ef5a8e8fb84726772",
+      "commit": "be70c6cc6ca6d1602973aa25a915a0722c9727bd",
       "artifact": {
         "kind": "unresolved",
         "locator": null,
@@ -34,7 +35,7 @@
       },
       "verified": false,
       "verificationRequired": true,
-      "verificationNote": "Offline foundation lock only. Resolve v2.3.2 to an exact commit and record the controlled artifact checksum or npm integrity before installation or production use."
+      "verificationNote": "Annotated tag object a89817009cee7388bdeabf9ef5a8e8fb84726772 peels to commit be70c6cc6ca6d1602973aa25a915a0722c9727bd. Run scripts/install-mcp-providers.sh with Rust, then attest and apply its checksums with scripts/verify_mcp_lock_update.py."
     },
     {
       "id": "arrowhead",
@@ -42,7 +43,8 @@
       "repository": "https://github.com/totocaster/arrowhead",
       "version": "0.11.6",
       "tag": "v0.11.6",
-      "commit": null,
+      "tagObject": "afcb15e92819338e6e30f7034918d94c1936886a",
+      "commit": "a42d09ecb453d6c43bfae0c71de54e149fe48d79",
       "artifact": {
         "kind": "unresolved",
         "locator": null,
@@ -56,7 +58,7 @@
       },
       "verified": false,
       "verificationRequired": true,
-      "verificationNote": "Offline foundation lock only. Resolve v0.11.6 to an exact commit and record the controlled artifact checksum or npm integrity before installation or production use."
+      "verificationNote": "Annotated tag object afcb15e92819338e6e30f7034918d94c1936886a peels to commit a42d09ecb453d6c43bfae0c71de54e149fe48d79. Build both arrowhead and arrowheadd with scripts/install-mcp-providers.sh, then attest and apply their checksums with scripts/verify_mcp_lock_update.py."
     },
     {
       "id": "mcpvault",
