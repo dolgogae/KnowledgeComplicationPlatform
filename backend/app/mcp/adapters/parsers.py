@@ -20,7 +20,7 @@ class ProviderSearchHit:
 
 
 def _json_payload(result: Mapping[str, Any]) -> object:
-    structured = result.get("structuredContent")
+    structured = result.get("structuredContent", result.get("structured_content"))
     if isinstance(structured, (dict, list)):
         return structured
     content = result.get("content")
@@ -117,6 +117,57 @@ def parse_vaultforge_search(result: Mapping[str, Any]) -> tuple[ProviderSearchHi
                 path=item["path"],
                 native_score=score,
                 score_kind=score_kind,
+            )
+        )
+    return tuple(parsed)
+
+
+def parse_obsidian_search(result: Mapping[str, Any]) -> tuple[ProviderSearchHit, ...]:
+    raw_results = _result_list(_json_payload(result), ("results", "hits"))
+    parsed: list[ProviderSearchHit] = []
+    for item in raw_results:
+        if not isinstance(item, dict):
+            raise ProviderProtocolError("obsidian-mcp search result must be an object")
+        path = item.get("path", item.get("filePath"))
+        if not isinstance(path, str):
+            raise ProviderProtocolError("obsidian-mcp search result has no path")
+        score = _score(item.get("score"), "obsidian-mcp BM25 score")
+        matches = item.get("matches")
+        if not isinstance(matches, list) or not matches:
+            parsed.append(ProviderSearchHit(path, score, "bm25"))
+            continue
+        for match in matches:
+            if not isinstance(match, dict):
+                raise ProviderProtocolError("obsidian-mcp match must be an object")
+            zero_based = _line(match.get("line", match.get("lineNumber")))
+            parsed.append(
+                ProviderSearchHit(
+                    path,
+                    score,
+                    "bm25",
+                    zero_based + 1 if zero_based is not None else None,
+                )
+            )
+    return tuple(parsed)
+
+
+def parse_arrowhead_search(result: Mapping[str, Any]) -> tuple[ProviderSearchHit, ...]:
+    raw_results = _result_list(_json_payload(result), ("results", "hits"))
+    parsed: list[ProviderSearchHit] = []
+    for item in raw_results:
+        if not isinstance(item, dict):
+            raise ProviderProtocolError("Arrowhead search result must be an object")
+        path = item.get("relativePath", item.get("relative_path", item.get("path")))
+        if not isinstance(path, str):
+            path = item.get("noteId", item.get("note_id"))
+        if not isinstance(path, str):
+            raise ProviderProtocolError("Arrowhead search result has no path")
+        score = item.get("bm25", item.get("bm25Score", item.get("score")))
+        parsed.append(
+            ProviderSearchHit(
+                path,
+                _score(score, "Arrowhead BM25 score"),
+                "bm25",
             )
         )
     return tuple(parsed)

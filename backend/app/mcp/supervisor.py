@@ -15,7 +15,22 @@ from app.mcp.errors import (
 )
 from app.mcp.types import ProviderProcessConfig
 
-_ENV_ALLOWLIST = frozenset({"LANG", "LC_ALL", "PATH", "TMPDIR", "TZ"})
+_ENV_ALLOWLIST = frozenset(
+    {
+        "LANG",
+        "LC_ALL",
+        "OBSIDIAN_EMBEDDINGS",
+        "OBSIDIAN_EXCLUDE_PATHS",
+        "OBSIDIAN_LOG_LEVEL",
+        "OBSIDIAN_MCP_DATA",
+        "OBSIDIAN_TANTIVY",
+        "OBSIDIAN_TOOLS",
+        "OBSIDIAN_WATCH",
+        "PATH",
+        "TMPDIR",
+        "TZ",
+    }
+)
 
 
 class StdioJsonRpcSupervisor:
