@@ -1,0 +1,832 @@
+openapi: 3.1.0
+info:
+  title: Group Brain API
+  version: 0.1.0
+  description: |
+    Public API contract for the Group Brain MVP. Group versions are immutable and
+    every knowledge response is pinned to one version and policy epoch.
+servers:
+  - url: /v1
+security:
+  - sessionCookie: []
+tags:
+  - name: Auth
+  - name: Vaults
+  - name: Groups
+  - name: Governance
+  - name: Knowledge
+paths:
+  /auth/github/start:
+    get:
+      tags: [Auth]
+      operationId: startGithubAuth
+      security: []
+      parameters:
+        - in: query
+          name: returnTo
+          schema: { type: string, default: / }
+      responses:
+        '302':
+          description: Redirect to GitHub OAuth
+          headers:
+            Location: { schema: { type: string, format: uri } }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /auth/github/callback:
+    get:
+      tags: [Auth]
+      operationId: finishGithubAuth
+      security: []
+      parameters:
+        - { in: query, name: code, required: true, schema: { type: string } }
+        - { in: query, name: state, required: true, schema: { type: string } }
+      responses:
+        '302':
+          description: OAuth completed and a secure session cookie was issued
+          headers:
+            Location: { schema: { type: string } }
+            Set-Cookie: { schema: { type: string } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/demo:
+    post:
+      tags: [Auth]
+      operationId: createDemoSession
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DemoLoginRequest' }
+      responses:
+        '200':
+          description: Demo session created
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionView' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /personal-tokens:
+    post:
+      tags: [Auth]
+      operationId: createPersonalToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PersonalTokenCreate' }
+      responses:
+        '201':
+          description: Token created. The secret is returned only once.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonalTokenCreated' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /vaults:
+    post:
+      tags: [Vaults]
+      operationId: createVault
+      security:
+        - bearerToken: []
+        - sessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VaultCreate' }
+      responses:
+        '201':
+          description: Vault source created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /vaults/{vaultId}/head:
+    get:
+      tags: [Vaults]
+      operationId: getVaultHead
+      security:
+        - bearerToken: []
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/VaultId'
+      responses:
+        '200':
+          description: Current immutable revision, or null before first sync
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VaultHead' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /vaults/{vaultId}/sync-sessions:
+    post:
+      tags: [Vaults]
+      operationId: createSyncSession
+      security:
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/VaultId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SyncSessionCreate' }
+      responses:
+        '201':
+          description: Upload session and the content hashes still required
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncSessionView' }
+        '200':
+          description: Exact idempotent replay of a previously created session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncSessionView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Stale base revision or idempotency key reused with another payload
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /sync-sessions/{sessionId}/files/{sha256}:
+    put:
+      tags: [Vaults]
+      operationId: uploadSyncFile
+      security:
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSessionId'
+        - $ref: '#/components/parameters/Sha256'
+      requestBody:
+        required: true
+        content:
+          text/markdown:
+            schema: { type: string, format: binary, maxLength: 2097152 }
+      responses:
+        '204': { description: Blob accepted or already present }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+  /sync-sessions/{sessionId}/commit:
+    post:
+      tags: [Vaults]
+      operationId: commitSyncSession
+      security:
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSessionId'
+      responses:
+        '200':
+          description: Revision committed, or an identical manifest resolved to the existing revision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SyncCommitResult' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Missing uploads, stale base, or closed session
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /groups:
+    get:
+      tags: [Groups]
+      operationId: listPublicGroups
+      security: []
+      parameters:
+        - { in: query, name: cursor, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Public group directory
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupList' }
+    post:
+      tags: [Groups]
+      operationId: createGroup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GroupCreate' }
+      responses:
+        '201':
+          description: Group created; creator is an active owner
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+  /groups/{slug}:
+    get:
+      tags: [Groups]
+      operationId: getGroup
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+      responses:
+        '200':
+          description: Public group detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/VersionGone' }
+  /groups/{slug}/memberships:
+    post:
+      tags: [Governance]
+      operationId: requestMembership
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MembershipRequest' }
+      responses:
+        '201':
+          description: Membership request created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MembershipView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /groups/{slug}/memberships/{membershipId}/{action}:
+    post:
+      tags: [Governance]
+      operationId: changeMembershipState
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - $ref: '#/components/parameters/MembershipId'
+        - in: path
+          name: action
+          required: true
+          schema: { type: string, enum: [approve, reject, revoke] }
+      responses:
+        '200':
+          description: Membership state changed; visibility changes increment policyEpoch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MembershipView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /groups/{slug}/contributions:
+    post:
+      tags: [Governance]
+      operationId: requestContribution
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ContributionRequest' }
+      responses:
+        '201':
+          description: Vault contribution request created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContributionView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /groups/{slug}/contributions/{grantId}/{action}:
+    post:
+      tags: [Governance]
+      operationId: changeContributionState
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - $ref: '#/components/parameters/GrantId'
+        - in: path
+          name: action
+          required: true
+          schema: { type: string, enum: [approve, pause, revoke] }
+      responses:
+        '200':
+          description: Grant changed; pause/revoke immediately enters the query-time deny overlay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ContributionView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /groups/{slug}/versions:
+    get:
+      tags: [Governance]
+      operationId: listGroupVersions
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - { in: query, name: cursor, schema: { type: string } }
+      responses:
+        '200':
+          description: Immutable version history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/GroupVersionView' } }
+                  nextCursor: { type: [string, 'null'] }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /groups/{slug}/versions/{versionId}/retry:
+    post:
+      tags: [Governance]
+      operationId: retryGroupCompile
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - $ref: '#/components/parameters/VersionId'
+      responses:
+        '202':
+          description: A new immutable version and compile job were queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompileJobView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /groups/{slug}/explorer:
+    get:
+      tags: [Knowledge]
+      operationId: exploreGroup
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - { in: query, name: versionId, schema: { type: string, format: uuid } }
+        - { in: query, name: topic, schema: { type: string } }
+      responses:
+        '200':
+          description: Knowledge map pinned to a single live or requested version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExplorerResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/VersionGone' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /groups/{slug}/evidence/{evidenceId}:
+    get:
+      tags: [Knowledge]
+      operationId: getEvidenceSnippet
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+        - $ref: '#/components/parameters/EvidenceId'
+        - { in: query, name: versionId, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: At most 500 characters with exact provenance; never the complete private note
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvidenceSnippet' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '410': { $ref: '#/components/responses/VersionGone' }
+  /groups/{slug}/query:
+    post:
+      tags: [Knowledge]
+      operationId: queryGroup
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/GroupSlug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/QueryRequest' }
+      responses:
+        '200':
+          description: Cited answer pinned at request start and accepted only after final policy epoch validation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueryResponse' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Policy epoch changed while the answer was generated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '410': { $ref: '#/components/responses/VersionGone' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '503':
+          description: PostgreSQL baseline retrieval failed; uncited generation is forbidden
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: gb_session
+    bearerToken:
+      type: http
+      scheme: bearer
+  parameters:
+    VaultId: { in: path, name: vaultId, required: true, schema: { type: string, format: uuid } }
+    SyncSessionId: { in: path, name: sessionId, required: true, schema: { type: string, format: uuid } }
+    GroupSlug: { in: path, name: slug, required: true, schema: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' } }
+    MembershipId: { in: path, name: membershipId, required: true, schema: { type: string, format: uuid } }
+    GrantId: { in: path, name: grantId, required: true, schema: { type: string, format: uuid } }
+    VersionId: { in: path, name: versionId, required: true, schema: { type: string, format: uuid } }
+    EvidenceId: { in: path, name: evidenceId, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKey: { in: header, name: Idempotency-Key, required: true, schema: { type: string, minLength: 8, maxLength: 200 } }
+    Sha256: { in: path, name: sha256, required: true, schema: { $ref: '#/components/schemas/Sha256' } }
+  responses:
+    BadRequest:
+      description: Malformed request
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Unauthorized:
+      description: Authentication required or invalid
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Forbidden:
+      description: The caller is not allowed to perform this operation
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    NotFound:
+      description: Resource not found or not visible to the caller
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    Conflict:
+      description: Current resource state conflicts with this operation
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    VersionGone:
+      description: The requested version was invalidated by a visibility policy change
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    PayloadTooLarge:
+      description: Markdown file exceeds 2 MiB or revision exceeds 100 MiB
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    ValidationError:
+      description: Request validation failed
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+    ServiceUnavailable:
+      description: Required dependency or baseline retrieval is unavailable
+      content: { application/json: { schema: { $ref: '#/components/schemas/ErrorResponse' } } }
+  schemas:
+    Uuid: { type: string, format: uuid }
+    Timestamp: { type: string, format: date-time }
+    Sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+    ErrorCode:
+      type: string
+      enum: [BAD_REQUEST, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, VALIDATION_ERROR, IDEMPOTENCY_CONFLICT, REBASE_REQUIRED, MISSING_UPLOADS, SESSION_CLOSED, PAYLOAD_TOO_LARGE, STATE_CONFLICT, POLICY_EPOCH_CHANGED, VERSION_GONE, RETRIEVAL_UNAVAILABLE, SERVICE_UNAVAILABLE]
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            requestId: { type: string }
+            details: { type: object, additionalProperties: true }
+    DemoLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username]
+      properties:
+        username: { type: string, enum: [minji, alice, bob, guest] }
+    UserSummary:
+      type: object
+      required: [id, login, displayName]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        login: { type: string }
+        displayName: { type: string }
+    SessionView:
+      type: object
+      required: [user, expiresAt]
+      properties:
+        user: { $ref: '#/components/schemas/UserSummary' }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+    PersonalTokenCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    PersonalTokenCreated:
+      type: object
+      required: [id, name, token, tokenPrefix, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string }
+        token: { type: string, description: One-time secret }
+        tokenPrefix: { type: string }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        expiresAt: { type: [string, 'null'], format: date-time }
+    VaultCreate:
+      type: object
+      additionalProperties: false
+      required: [alias]
+      properties:
+        alias: { type: string, minLength: 1, maxLength: 80 }
+    VaultView:
+      type: object
+      required: [id, alias, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        alias: { type: string }
+        headRevisionId: { type: [string, 'null'], format: uuid }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    VaultHead:
+      type: object
+      required: [vaultId, revision]
+      properties:
+        vaultId: { $ref: '#/components/schemas/Uuid' }
+        revision:
+          oneOf:
+            - { $ref: '#/components/schemas/VaultRevisionView' }
+            - { type: 'null' }
+    FileManifestEntry:
+      type: object
+      additionalProperties: false
+      required: [path, sha256, size]
+      properties:
+        path: { type: string, minLength: 1 }
+        sha256: { $ref: '#/components/schemas/Sha256' }
+        size: { type: integer, minimum: 0, maximum: 2097152 }
+    SyncSessionCreate:
+      type: object
+      additionalProperties: false
+      required: [manifestSha256, files]
+      properties:
+        baseRevisionId: { type: [string, 'null'], format: uuid }
+        manifestSha256: { $ref: '#/components/schemas/Sha256' }
+        files:
+          type: array
+          maxItems: 100000
+          items: { $ref: '#/components/schemas/FileManifestEntry' }
+    FileDelta:
+      type: object
+      required: [path, kind, sha256]
+      properties:
+        path: { type: string }
+        previousPath: { type: [string, 'null'] }
+        kind: { type: string, enum: [add, modify, delete, rename] }
+        sha256: { type: [string, 'null'], pattern: '^[a-f0-9]{64}$' }
+    SyncSessionView:
+      type: object
+      required: [id, vaultId, state, manifestSha256, requiredHashes, delta, expiresAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        vaultId: { $ref: '#/components/schemas/Uuid' }
+        state: { type: string, enum: [OPEN, COMMITTED, ABORTED, EXPIRED] }
+        manifestSha256: { $ref: '#/components/schemas/Sha256' }
+        requiredHashes: { type: array, items: { $ref: '#/components/schemas/Sha256' } }
+        delta: { type: array, items: { $ref: '#/components/schemas/FileDelta' } }
+        expiresAt: { $ref: '#/components/schemas/Timestamp' }
+    VaultRevisionView:
+      type: object
+      required: [id, vaultId, manifestSha256, fileCount, totalBytes, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        vaultId: { $ref: '#/components/schemas/Uuid' }
+        parentRevisionId: { type: [string, 'null'], format: uuid }
+        manifestSha256: { $ref: '#/components/schemas/Sha256' }
+        fileCount: { type: integer, minimum: 0 }
+        totalBytes: { type: integer, minimum: 0 }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    SyncCommitResult:
+      type: object
+      required: [created, revision, compileQueued]
+      properties:
+        created: { type: boolean }
+        revision: { $ref: '#/components/schemas/VaultRevisionView' }
+        compileQueued: { type: boolean }
+    GroupCreate:
+      type: object
+      additionalProperties: false
+      required: [slug, name]
+      properties:
+        slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength: 80 }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        description: { type: string, maxLength: 1000, default: '' }
+    GroupSummary:
+      type: object
+      required: [id, slug, name, description, policyEpoch]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        slug: { type: string }
+        name: { type: string }
+        description: { type: string }
+        policyEpoch: { type: integer, minimum: 0 }
+        liveVersion: { oneOf: [{ $ref: '#/components/schemas/GroupVersionView' }, { type: 'null' }] }
+    GroupDetail:
+      allOf:
+        - { $ref: '#/components/schemas/GroupSummary' }
+        - type: object
+          required: [owner, knowledgeDna]
+          properties:
+            owner: { $ref: '#/components/schemas/UserSummary' }
+            knowledgeDna: { $ref: '#/components/schemas/KnowledgeDna' }
+    GroupList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/GroupSummary' } }
+        nextCursor: { type: [string, 'null'] }
+    MembershipRequest:
+      type: object
+      properties:
+        message: { type: string, maxLength: 500, default: '' }
+    MembershipView:
+      type: object
+      required: [id, groupId, user, role, state, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        groupId: { $ref: '#/components/schemas/Uuid' }
+        user: { $ref: '#/components/schemas/UserSummary' }
+        role: { type: string, enum: [OWNER, MEMBER] }
+        state: { type: string, enum: [PENDING, ACTIVE, REJECTED, REVOKED] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        decidedAt: { type: [string, 'null'], format: date-time }
+    ContributionRequest:
+      type: object
+      additionalProperties: false
+      required: [vaultId]
+      properties:
+        vaultId: { $ref: '#/components/schemas/Uuid' }
+        message: { type: string, maxLength: 500, default: '' }
+    ContributionView:
+      type: object
+      required: [id, groupId, vault, state, policyEpoch, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        groupId: { $ref: '#/components/schemas/Uuid' }
+        vault: { $ref: '#/components/schemas/VaultView' }
+        state: { type: string, enum: [PENDING, ACTIVE, PAUSED, REVOKED] }
+        policyEpoch: { type: integer, minimum: 0 }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        decidedAt: { type: [string, 'null'], format: date-time }
+    CompileState:
+      type: string
+      enum: [QUEUED, BUILDING, VALIDATING, READY, READY_DEGRADED, FAILED, SUPERSEDED]
+    GroupVersionView:
+      type: object
+      required: [id, groupId, sequence, state, policyEpoch, inputChecksum, modelIds, promptVersion, chunkerVersion, scoringVersion, degradedEngines, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        groupId: { $ref: '#/components/schemas/Uuid' }
+        sequence: { type: integer, minimum: 1 }
+        state: { $ref: '#/components/schemas/CompileState' }
+        policyEpoch: { type: integer, minimum: 0 }
+        inputChecksum: { $ref: '#/components/schemas/Sha256' }
+        modelIds: { type: object, additionalProperties: { type: string } }
+        promptVersion: { type: string }
+        chunkerVersion: { type: string }
+        scoringVersion: { type: string }
+        healthScore: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        degradedEngines: { type: array, items: { type: string } }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        readyAt: { type: [string, 'null'], format: date-time }
+    CompileJobView:
+      type: object
+      required: [id, groupId, versionId, state, attempt, availableAt, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        groupId: { $ref: '#/components/schemas/Uuid' }
+        versionId: { $ref: '#/components/schemas/Uuid' }
+        state: { $ref: '#/components/schemas/CompileState' }
+        attempt: { type: integer, minimum: 0 }
+        availableAt: { $ref: '#/components/schemas/Timestamp' }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    KnowledgeDna:
+      type: object
+      required: [topics, entityTypes, sourceDiversity, freshness, conflictRatio]
+      properties:
+        topics:
+          type: array
+          maxItems: 12
+          items:
+            type: object
+            required: [name, share]
+            properties:
+              name: { type: string }
+              share: { type: number, minimum: 0, maximum: 1 }
+        entityTypes: { type: object, additionalProperties: { type: number, minimum: 0, maximum: 1 } }
+        sourceDiversity: { type: number, minimum: 0, maximum: 1 }
+        freshness: { type: number, minimum: 0, maximum: 1 }
+        conflictRatio: { type: number, minimum: 0, maximum: 1 }
+    ExplorerEntity:
+      type: object
+      required: [id, name, type]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        name: { type: string }
+        type: { type: string }
+    ExplorerClaim:
+      type: object
+      required: [id, subject, predicate, object, confidence, evidenceIds]
+      properties:
+        id: { $ref: '#/components/schemas/Uuid' }
+        subject: { type: string }
+        predicate: { type: string }
+        object: { type: string }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        conflictSetId: { type: [string, 'null'], format: uuid }
+        evidenceIds: { type: array, items: { $ref: '#/components/schemas/Uuid' } }
+    ExplorerResponse:
+      type: object
+      required: [versionId, policyEpoch, knowledgeDna, health, entities, claims]
+      properties:
+        versionId: { $ref: '#/components/schemas/Uuid' }
+        policyEpoch: { type: integer, minimum: 0 }
+        knowledgeDna: { $ref: '#/components/schemas/KnowledgeDna' }
+        health:
+          type: object
+          required: [score, provenanceCompleteness, extractionCoverage, sourceDiversity, freshness, consistency]
+          properties:
+            score: { type: number, minimum: 0, maximum: 1 }
+            provenanceCompleteness: { type: number, minimum: 0, maximum: 1 }
+            extractionCoverage: { type: number, minimum: 0, maximum: 1 }
+            sourceDiversity: { type: number, minimum: 0, maximum: 1 }
+            freshness: { type: number, minimum: 0, maximum: 1 }
+            consistency: { type: number, minimum: 0, maximum: 1 }
+        entities: { type: array, items: { $ref: '#/components/schemas/ExplorerEntity' } }
+        claims: { type: array, items: { $ref: '#/components/schemas/ExplorerClaim' } }
+    EvidenceSnippet:
+      type: object
+      required: [evidenceId, snippet, vaultAlias, path, heading, lineStart, lineEnd, chunkId, revisionId, revisionAt]
+      properties:
+        evidenceId: { $ref: '#/components/schemas/Uuid' }
+        snippet: { type: string, maxLength: 500 }
+        vaultAlias: { type: string }
+        path: { type: string }
+        heading: { type: [string, 'null'] }
+        lineStart: { type: integer, minimum: 1 }
+        lineEnd: { type: integer, minimum: 1 }
+        chunkId: { $ref: '#/components/schemas/Uuid' }
+        revisionId: { $ref: '#/components/schemas/Uuid' }
+        revisionAt: { $ref: '#/components/schemas/Timestamp' }
+    QueryRequest:
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 4000 }
+        versionId: { type: [string, 'null'], format: uuid }
+    AnswerParagraph:
+      type: object
+      required: [text, citationIds]
+      properties:
+        text: { type: string }
+        citationIds: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Uuid' } }
+    CitationView:
+      allOf:
+        - { $ref: '#/components/schemas/EvidenceSnippet' }
+        - type: object
+          required: [id]
+          properties:
+            id: { $ref: '#/components/schemas/Uuid' }
+    ConflictView:
+      type: object
+      required: [conflictSetId, subject, predicate, claims]
+      properties:
+        conflictSetId: { $ref: '#/components/schemas/Uuid' }
+        subject: { type: string }
+        predicate: { type: string }
+        claims: { type: array, minItems: 2, items: { $ref: '#/components/schemas/ExplorerClaim' } }
+    ScoreBreakdown:
+      type: object
+      required: [bm25, semantic, graph, memory, confidence, interference, rrf]
+      properties:
+        bm25: { type: number }
+        semantic: { type: number }
+        graph: { type: number }
+        memory: { type: number }
+        confidence: { type: number }
+        interference: { type: number }
+        rrf: { type: number }
+    QueryResponse:
+      type: object
+      required: [versionId, policyEpoch, answer, citations, conflicts, confidence, scoreBreakdown, freshness, degradedEngines]
+      properties:
+        versionId: { $ref: '#/components/schemas/Uuid' }
+        policyEpoch: { type: integer, minimum: 0 }
+        answer: { type: array, items: { $ref: '#/components/schemas/AnswerParagraph' } }
+        citations: { type: array, items: { $ref: '#/components/schemas/CitationView' } }
+        conflicts: { type: array, items: { $ref: '#/components/schemas/ConflictView' } }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+        scoreBreakdown: { $ref: '#/components/schemas/ScoreBreakdown' }
+        freshness: { type: number, minimum: 0, maximum: 1 }
+        degradedEngines: { type: array, items: { type: string } }
