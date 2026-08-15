@@ -17,6 +17,7 @@ from app.mcp.errors import (
     ImmutableArtifactError,
     LockValidationError,
     ProviderCrashedError,
+    ProviderProtocolError,
     ProviderTimeoutError,
     WorkspaceSecurityError,
 )
@@ -153,6 +154,33 @@ def test_lock_rejects_runtime_npx_and_checksum_mismatch(tmp_path: Path) -> None:
         lock.validate(mismatch)
 
 
+def test_lock_accepts_matching_npm_integrity(tmp_path: Path) -> None:
+    integrity = "sha512-YWJjZA=="
+    value = {
+        "lockVersion": 1,
+        "providers": [
+            {
+                "id": "npm-engine",
+                "version": "1.2.3",
+                "commit": "b" * 40,
+                "verified": True,
+                "transport": "stdio",
+                "artifact": {"npmIntegrity": integrity},
+            }
+        ],
+    }
+    path = tmp_path / "npm-lock.json"
+    path.write_text(json.dumps(value), encoding="utf-8")
+    config = ProviderProcessConfig(
+        engine="npm-engine",
+        version="1.2.3",
+        argv=(sys.executable, str(FAKE_SERVER)),
+        artifact_path=FAKE_SERVER,
+        artifact_integrity=integrity,
+    )
+    McpLock.load(path).validate(config)
+
+
 def test_workspace_rejects_symlink_source_and_escape(tmp_path: Path) -> None:
     manager = IsolatedWorkspaceManager(tmp_path / "artifacts")
     vault = make_vault(tmp_path)
@@ -197,6 +225,18 @@ async def test_result_cap_ignores_untrusted_provider_ranks(tmp_path: Path) -> No
         results = await adapter.search(artifact, "runtime")
         assert len(results) == 7
         assert [result.rank for result in results] == list(range(1, 8))
+    finally:
+        await adapter.close()
+
+
+@pytest.mark.asyncio
+async def test_search_rejects_mutated_immutable_artifact(tmp_path: Path) -> None:
+    adapter, workspaces = make_adapter(tmp_path, "mutation-engine")
+    try:
+        artifact = await build_adapter(adapter, workspaces, make_vault(tmp_path), uuid.uuid4())
+        (artifact.location / "index.json").write_text("tampered", encoding="utf-8")
+        with pytest.raises(ProviderProtocolError, match="checksum changed"):
+            await adapter.search(artifact, "runtime")
     finally:
         await adapter.close()
 

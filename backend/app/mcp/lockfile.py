@@ -11,7 +11,7 @@ from app.mcp.errors import LockValidationError
 from app.mcp.types import ProviderProcessConfig
 
 _ENGINE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
-_FORBIDDEN_LAUNCHERS = {"npx", "bunx"}
+_FORBIDDEN_LAUNCHERS = {"bash", "bunx", "dash", "fish", "npx", "sh", "zsh"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,7 +19,8 @@ class LockedProvider:
     engine: str
     version: str
     commit: str
-    sha256: str
+    sha256: str | None
+    npm_integrity: str | None
 
 
 class McpLock:
@@ -48,6 +49,7 @@ class McpLock:
             version = value.get("version")
             verified = value.get("verified")
             sha256 = artifact.get("sha256") if isinstance(artifact, dict) else None
+            npm_integrity = artifact.get("npmIntegrity") if isinstance(artifact, dict) else None
             if not isinstance(engine, str) or not engine:
                 raise LockValidationError("locked providers require id and version")
             if not isinstance(version, str) or not version:
@@ -55,11 +57,23 @@ class McpLock:
             if verified is not True or not isinstance(commit, str) or not commit:
                 # Keep unresolved foundation entries loadable but impossible to launch.
                 continue
-            if not isinstance(sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", sha256):
-                raise LockValidationError(f"verified provider {engine} requires artifact sha256")
+            valid_sha256 = isinstance(sha256, str) and re.fullmatch(r"[0-9a-f]{64}", sha256)
+            valid_npm_integrity = isinstance(npm_integrity, str) and re.fullmatch(
+                r"sha(256|384|512)-[A-Za-z0-9+/]+={0,2}", npm_integrity
+            )
+            if not valid_sha256 and not valid_npm_integrity:
+                raise LockValidationError(
+                    f"verified provider {engine} requires artifact sha256 or npm integrity"
+                )
             if value.get("transport") != "stdio":
                 raise LockValidationError(f"provider {engine} must use stdio transport")
-            providers[engine] = LockedProvider(engine, version, commit, sha256)
+            providers[engine] = LockedProvider(
+                engine,
+                version,
+                commit,
+                sha256 if valid_sha256 else None,
+                npm_integrity if valid_npm_integrity else None,
+            )
         return cls(providers)
 
     def validate(self, config: ProviderProcessConfig) -> LockedProvider:
@@ -89,13 +103,27 @@ class McpLock:
         if not artifact.is_absolute():
             raise LockValidationError("provider artifact path must be absolute")
         try:
-            if artifact.is_symlink() or not artifact.is_file():
+            resolved_artifact = artifact.resolve(strict=True)
+            if artifact != resolved_artifact or artifact.is_symlink() or not artifact.is_file():
                 raise LockValidationError("provider artifact must be a regular non-symlink file")
-            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
         except OSError as exc:
             raise LockValidationError(f"cannot inspect provider artifact: {exc}") from exc
-        if digest != locked.sha256:
-            raise LockValidationError(f"provider {config.engine} artifact checksum mismatch")
+        argv_paths: set[Path] = set()
+        for argument in config.argv:
+            candidate = Path(argument)
+            if candidate.is_absolute():
+                try:
+                    argv_paths.add(candidate.resolve(strict=True))
+                except OSError:
+                    continue
+        if resolved_artifact not in argv_paths:
+            raise LockValidationError("pinned provider artifact must appear in explicit argv")
+        if locked.sha256 is not None:
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            if digest != locked.sha256:
+                raise LockValidationError(f"provider {config.engine} artifact checksum mismatch")
+        elif config.artifact_integrity != locked.npm_integrity:
+            raise LockValidationError(f"provider {config.engine} npm integrity mismatch")
         return locked
 
 

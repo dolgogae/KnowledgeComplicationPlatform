@@ -133,6 +133,8 @@ class StdioMcpAdapter:
             raise ProviderProtocolError("artifact engine does not match adapter")
         workspace = self._workspaces.workspace_for(artifact.group_version_id, self.engine)
         self._workspaces.validate_artifact(workspace, artifact.location)
+        if self._workspaces.checksum(artifact.location) != artifact.checksum:
+            raise ProviderProtocolError("immutable provider artifact checksum changed")
         started = time.monotonic()
         raw = await self._request(
             "search",
@@ -142,6 +144,8 @@ class StdioMcpAdapter:
         latency_ms = (time.monotonic() - started) * 1000
         if not isinstance(raw, list):
             raise ProviderProtocolError("provider search result must be a list")
+        if self._workspaces.checksum(artifact.location) != artifact.checksum:
+            raise ProviderProtocolError("provider mutated immutable artifact during search")
 
         normalized: list[NormalizedSearchResult] = []
         seen: set[uuid.UUID] = set()

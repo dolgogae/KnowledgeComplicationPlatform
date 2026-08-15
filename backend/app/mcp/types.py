@@ -19,6 +19,7 @@ class ProviderProcessConfig:
     version: str
     argv: tuple[str, ...]
     artifact_path: Path
+    artifact_integrity: str | None = None
     environment: Mapping[str, str] = field(default_factory=dict)
     startup_timeout_seconds: float = 30.0
     query_timeout_seconds: float = 60.0

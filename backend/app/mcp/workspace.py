@@ -29,12 +29,14 @@ class IsolatedWorkspaceManager:
     """Creates one provider-writable copy of an immutable approved snapshot."""
 
     def __init__(self, root: Path) -> None:
-        self.root = root
-        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.root = root.resolve(strict=True)
 
     def prepare(self, group_version_id: uuid.UUID, engine: str, frozen_vault: Path) -> Path:
         if not _ENGINE_PATTERN.fullmatch(engine):
             raise WorkspaceSecurityError("invalid engine identifier")
+        if frozen_vault.is_symlink():
+            raise WorkspaceSecurityError("frozen Vault root cannot be a symlink")
         source = frozen_vault.resolve(strict=True)
         if not source.is_dir() or _has_symlink(source):
             raise WorkspaceSecurityError("frozen Vault must be a directory without symlinks")
