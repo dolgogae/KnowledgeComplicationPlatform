@@ -283,7 +283,7 @@ def detect_and_dry_run_release_tools(repository_root: Path) -> ReleaseFeatureSta
                 "backup and restore must be delivered as a pair",
             )
         with tempfile.TemporaryDirectory(prefix="group-brain-recovery-dry-run-") as directory:
-            temporary = Path(directory)
+            temporary = Path(directory).resolve(strict=True)
             backup_output = temporary / "must-not-be-created"
             backup_result = subprocess.run(
                 (str(release_backup), "--output-dir", str(backup_output), "--dry-run"),
@@ -399,6 +399,7 @@ class MvpScenario:
                 demo_mode=True,
                 session_cookie_secure=False,
                 ai_provider="fake",
+                log_level="CRITICAL",
             ),
             repository=self.access,
             retrieval_service=RetrievalService(
@@ -406,10 +407,9 @@ class MvpScenario:
                 DeterministicFakeLlmProvider(),
                 DeterministicFakeEmbeddingProvider(),
             ),
+            vault_sync_service=self.sync,
+            object_store=self.objects,
         )
-        from app.api.dependencies import get_vault_sync_service
-
-        self.application.dependency_overrides[get_vault_sync_service] = lambda: self.sync
 
     def _login(self, client: TestClient, login: str) -> str:
         response = client.post("/v1/auth/demo", json={"username": login})

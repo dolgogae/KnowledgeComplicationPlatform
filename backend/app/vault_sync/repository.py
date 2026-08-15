@@ -245,6 +245,14 @@ class InMemoryVaultRepository:
     def activate_grant(self, vault_id: uuid.UUID, group_id: uuid.UUID) -> None:
         self.active_groups_by_vault.setdefault(vault_id, set()).add(group_id)
 
+    def deactivate_grant(self, vault_id: uuid.UUID, group_id: uuid.UUID) -> None:
+        groups = self.active_groups_by_vault.get(vault_id)
+        if groups is None:
+            return
+        groups.discard(group_id)
+        if not groups:
+            self.active_groups_by_vault.pop(vault_id, None)
+
     def _owned_vault(self, owner_id: uuid.UUID, vault_id: uuid.UUID) -> VaultRecord:
         vault = self.vaults.get(vault_id)
         if vault is None or vault.owner_id != owner_id:
