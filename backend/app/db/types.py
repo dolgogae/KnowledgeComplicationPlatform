@@ -1,7 +1,9 @@
+from typing import Any
+
 from sqlalchemy.types import UserDefinedType
 
 
-class Vector(UserDefinedType):
+class Vector(UserDefinedType[Any]):
     """SQLAlchemy type for pgvector without coupling the domain to its Python package."""
 
     cache_ok = True

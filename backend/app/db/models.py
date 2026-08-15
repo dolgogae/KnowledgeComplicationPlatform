@@ -15,7 +15,6 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
-    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -69,7 +68,9 @@ class Session(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     token_hash: Mapped[bytes] = mapped_column(LargeBinary(32), unique=True, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
@@ -118,7 +119,9 @@ class VaultRevision(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("vault_source_id", "manifest_sha256"),
         CheckConstraint("file_count >= 0", name="nonnegative_file_count"),
-        CheckConstraint("total_bytes >= 0 AND total_bytes <= 104857600", name="revision_size_limit"),
+        CheckConstraint(
+            "total_bytes >= 0 AND total_bytes <= 104857600", name="revision_size_limit"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -179,7 +182,9 @@ class SyncSession(TimestampMixin, Base):
         nullable=False,
         index=True,
     )
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -200,8 +205,12 @@ class GroupBrain(TimestampMixin, Base):
     live_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("group_brain_versions.id", ondelete="RESTRICT", use_alter=True), index=True
     )
-    policy_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0, server_default="0")
-    is_public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    policy_epoch: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    is_public: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
 
 
 class GroupMembership(TimestampMixin, Base):
@@ -216,7 +225,9 @@ class GroupMembership(TimestampMixin, Base):
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     role: Mapped[MembershipRole] = mapped_column(
-        enum_column(MembershipRole, "membership_role"), nullable=False, default=MembershipRole.MEMBER
+        enum_column(MembershipRole, "membership_role"),
+        nullable=False,
+        default=MembershipRole.MEMBER,
     )
     state: Mapped[MembershipState] = mapped_column(
         enum_column(MembershipState, "membership_state"),
@@ -225,7 +236,9 @@ class GroupMembership(TimestampMixin, Base):
         index=True,
     )
     request_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -253,14 +266,19 @@ class ContributionGrant(TimestampMixin, Base):
         ForeignKey("group_memberships.id", ondelete="RESTRICT"), nullable=False
     )
     state: Mapped[GrantState] = mapped_column(
-        enum_column(GrantState, "grant_state"), nullable=False, default=GrantState.PENDING, index=True
+        enum_column(GrantState, "grant_state"),
+        nullable=False,
+        default=GrantState.PENDING,
+        index=True,
     )
     request_message: Mapped[str] = mapped_column(Text, nullable=False, default="")
     approved_revision_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("vault_revisions.id", ondelete="RESTRICT")
     )
     policy_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
-    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -271,7 +289,9 @@ class GroupBrainVersion(TimestampMixin, Base):
         UniqueConstraint("group_brain_id", "input_checksum"),
         CheckConstraint("sequence > 0", name="positive_sequence"),
         CheckConstraint("policy_epoch >= 0", name="version_nonnegative_policy_epoch"),
-        CheckConstraint("health_score IS NULL OR (health_score >= 0 AND health_score <= 1)", name="health_range"),
+        CheckConstraint(
+            "health_score IS NULL OR (health_score >= 0 AND health_score <= 1)", name="health_range"
+        ),
         Index("ix_group_brain_versions_policy_epoch", "group_brain_id", "policy_epoch"),
     )
 
@@ -327,10 +347,15 @@ class CompileJob(TimestampMixin, Base):
     )
     deduplication_key: Mapped[str] = mapped_column(String(120), nullable=False)
     state: Mapped[CompileState] = mapped_column(
-        enum_column(CompileState, "compile_state"), nullable=False, default=CompileState.QUEUED, index=True
+        enum_column(CompileState, "compile_state"),
+        nullable=False,
+        default=CompileState.QUEUED,
+        index=True,
     )
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     locked_by: Mapped[str | None] = mapped_column(String(120))
     locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -382,7 +407,12 @@ class Chunk(Base):
         UniqueConstraint("document_id", "ordinal"),
         CheckConstraint("line_start > 0 AND line_end >= line_start", name="valid_line_range"),
         Index("ix_chunks_search_tsv", "search_tsv", postgresql_using="gin"),
-        Index("ix_chunks_embedding_hnsw", "embedding", postgresql_using="hnsw", postgresql_ops={"embedding": "vector_cosine_ops"}),
+        Index(
+            "ix_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -444,7 +474,9 @@ class Evidence(Base):
     __tablename__ = "evidence"
     __table_args__ = (
         UniqueConstraint("claim_id", "chunk_id", "quote_sha256", "stance"),
-        CheckConstraint("line_start > 0 AND line_end >= line_start", name="evidence_valid_line_range"),
+        CheckConstraint(
+            "line_start > 0 AND line_end >= line_start", name="evidence_valid_line_range"
+        ),
         CheckConstraint("reliability >= 0 AND reliability <= 1", name="reliability_range"),
         CheckConstraint("entailment >= 0 AND entailment <= 1", name="entailment_range"),
         CheckConstraint("freshness >= 0 AND freshness <= 1", name="evidence_freshness_range"),
@@ -569,7 +601,9 @@ class UsageEvent(Base):
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (Index("ix_audit_events_resource", "resource_type", "resource_id", "occurred_at"),)
+    __table_args__ = (
+        Index("ix_audit_events_resource", "resource_type", "resource_id", "occurred_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(

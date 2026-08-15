@@ -7,7 +7,7 @@ from pathlib import PurePosixPath
 from pydantic import Field, field_validator, model_validator
 
 from app.db.enums import SyncSessionState
-from app.schemas.common import ApiModel, SHA256_RE
+from app.schemas.common import SHA256_RE, ApiModel
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_REVISION_BYTES = 100 * 1024 * 1024
@@ -62,7 +62,7 @@ class SyncSessionCreate(ApiModel):
         return value
 
     @model_validator(mode="after")
-    def validate_manifest(self) -> "SyncSessionCreate":
+    def validate_manifest(self) -> SyncSessionCreate:
         paths = [item.path for item in self.files]
         if len(paths) != len(set(paths)):
             raise ValueError("manifest paths must be unique")

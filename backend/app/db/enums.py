@@ -1,26 +1,26 @@
-from enum import Enum
+from enum import StrEnum
 
 
-class MembershipState(str, Enum):
+class MembershipState(StrEnum):
     PENDING = "PENDING"
     ACTIVE = "ACTIVE"
     REJECTED = "REJECTED"
     REVOKED = "REVOKED"
 
 
-class MembershipRole(str, Enum):
+class MembershipRole(StrEnum):
     OWNER = "OWNER"
     MEMBER = "MEMBER"
 
 
-class GrantState(str, Enum):
+class GrantState(StrEnum):
     PENDING = "PENDING"
     ACTIVE = "ACTIVE"
     PAUSED = "PAUSED"
     REVOKED = "REVOKED"
 
 
-class CompileState(str, Enum):
+class CompileState(StrEnum):
     QUEUED = "QUEUED"
     BUILDING = "BUILDING"
     VALIDATING = "VALIDATING"
@@ -30,26 +30,26 @@ class CompileState(str, Enum):
     SUPERSEDED = "SUPERSEDED"
 
 
-class SyncSessionState(str, Enum):
+class SyncSessionState(StrEnum):
     OPEN = "OPEN"
     COMMITTED = "COMMITTED"
     ABORTED = "ABORTED"
     EXPIRED = "EXPIRED"
 
 
-class EngineArtifactState(str, Enum):
+class EngineArtifactState(StrEnum):
     BUILDING = "BUILDING"
     READY = "READY"
     FAILED = "FAILED"
     DESTROYED = "DESTROYED"
 
 
-class EvidenceStance(str, Enum):
+class EvidenceStance(StrEnum):
     SUPPORTS = "SUPPORTS"
     CONTRADICTS = "CONTRADICTS"
 
 
-class QueryState(str, Enum):
+class QueryState(StrEnum):
     RUNNING = "RUNNING"
     COMPLETE = "COMPLETE"
     REJECTED = "REJECTED"

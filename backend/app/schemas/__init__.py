@@ -1,4 +1,9 @@
-from app.schemas.auth import DemoLoginRequest, PersonalTokenCreate, PersonalTokenCreated, SessionView
+from app.schemas.auth import (
+    DemoLoginRequest,
+    PersonalTokenCreate,
+    PersonalTokenCreated,
+    SessionView,
+)
 from app.schemas.common import ApiError, ErrorResponse
 from app.schemas.group import (
     ContributionRequest,

@@ -8,9 +8,10 @@ Create Date: 2026-08-15
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.types import UserDefinedType
+
+from alembic import op
 
 revision: str = "20260815_0001"
 down_revision: str | None = None
@@ -157,7 +158,9 @@ def upgrade() -> None:
             name="ck_vault_revisions_revision_size_limit",
         ),
         sa.ForeignKeyConstraint(["vault_source_id"], ["vault_sources.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["parent_revision_id"], ["vault_revisions.id"], ondelete="RESTRICT"),
+        sa.ForeignKeyConstraint(
+            ["parent_revision_id"], ["vault_revisions.id"], ondelete="RESTRICT"
+        ),
         sa.UniqueConstraint("vault_source_id", "manifest_sha256"),
     )
     op.create_index("ix_vault_revisions_vault_source_id", "vault_revisions", ["vault_source_id"])
@@ -330,7 +333,9 @@ def upgrade() -> None:
     )
     op.create_index("ix_group_brain_versions_state", "group_brain_versions", ["state"])
     op.create_index(
-        "ix_group_brain_versions_policy_epoch", "group_brain_versions", ["group_brain_id", "policy_epoch"]
+        "ix_group_brain_versions_policy_epoch",
+        "group_brain_versions",
+        ["group_brain_id", "policy_epoch"],
     )
     op.create_foreign_key(
         "fk_group_brains_live_version_id_group_brain_versions",
@@ -369,7 +374,10 @@ def upgrade() -> None:
     op.create_index("ix_compile_jobs_state", "compile_jobs", ["state"])
     op.create_index("ix_compile_jobs_available_at", "compile_jobs", ["available_at"])
     op.create_index(
-        "ix_compile_jobs_poll", "compile_jobs", ["state", "available_at"], postgresql_where=sa.text("state = 'QUEUED'")
+        "ix_compile_jobs_poll",
+        "compile_jobs",
+        ["state", "available_at"],
+        postgresql_where=sa.text("state = 'QUEUED'"),
     )
     op.create_table(
         "engine_artifacts",
@@ -568,7 +576,9 @@ def upgrade() -> None:
         sa.Column("completed_at", sa.DateTime(timezone=True)),
         sa.Column("rejection_code", sa.String(80)),
         _created_at(),
-        sa.CheckConstraint("policy_epoch >= 0", name="ck_query_runs_query_nonnegative_policy_epoch"),
+        sa.CheckConstraint(
+            "policy_epoch >= 0", name="ck_query_runs_query_nonnegative_policy_epoch"
+        ),
         sa.ForeignKeyConstraint(["group_brain_id"], ["group_brains.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
             ["group_version_id"], ["group_brain_versions.id"], ondelete="RESTRICT"
@@ -597,7 +607,12 @@ def upgrade() -> None:
         _uuid("source_chunk_id"),
         _uuid("target_chunk_id"),
         sa.Column("weight", sa.Float(), nullable=False),
-        sa.Column("occurred_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "occurred_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.CheckConstraint("weight > 0", name="ck_usage_events_positive_weight"),
         sa.ForeignKeyConstraint(["group_brain_id"], ["group_brains.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(
@@ -620,7 +635,12 @@ def upgrade() -> None:
         _uuid("resource_id", nullable=True),
         sa.Column("policy_epoch", sa.BigInteger()),
         sa.Column("details", postgresql.JSONB(), nullable=False),
-        sa.Column("occurred_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "occurred_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["actor_user_id"], ["users.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["group_brain_id"], ["group_brains.id"], ondelete="SET NULL"),
     )

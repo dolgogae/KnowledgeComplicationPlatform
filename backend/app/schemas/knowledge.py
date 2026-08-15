@@ -22,7 +22,7 @@ class EvidenceSnippet(ApiModel):
     revision_at: datetime
 
     @model_validator(mode="after")
-    def valid_line_range(self) -> "EvidenceSnippet":
+    def valid_line_range(self) -> EvidenceSnippet:
         if self.line_end < self.line_start:
             raise ValueError("lineEnd must be at or after lineStart")
         return self
@@ -105,10 +105,14 @@ class QueryResponse(ApiModel):
     degraded_engines: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def citations_exist(self) -> "QueryResponse":
+    def citations_exist(self) -> QueryResponse:
         available = {citation.id for citation in self.citations}
-        referenced = {citation_id for paragraph in self.answer for citation_id in paragraph.citation_ids}
+        referenced = {
+            citation_id for paragraph in self.answer for citation_id in paragraph.citation_ids
+        }
         missing = referenced - available
         if missing:
-            raise ValueError(f"answer references unknown citations: {sorted(str(item) for item in missing)}")
+            raise ValueError(
+                f"answer references unknown citations: {sorted(str(item) for item in missing)}"
+            )
         return self

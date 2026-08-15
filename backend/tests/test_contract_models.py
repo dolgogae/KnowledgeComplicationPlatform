@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -41,9 +41,7 @@ def test_openapi_contains_required_public_operations() -> None:
     for method, path in expected:
         assert method in document["paths"][path]
 
-    query_required = set(
-        document["components"]["schemas"]["QueryResponse"]["required"]
-    )
+    query_required = set(document["components"]["schemas"]["QueryResponse"]["required"])
     assert {
         "versionId",
         "policyEpoch",
@@ -76,7 +74,7 @@ def test_manifest_rejects_unsorted_hidden_and_non_markdown_paths() -> None:
 def test_query_response_rejects_unknown_paragraph_citation() -> None:
     citation_id = uuid.uuid4()
     evidence_id = uuid.uuid4()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     citation = CitationView(
         id=citation_id,
         evidence_id=evidence_id,
@@ -151,7 +149,7 @@ def test_metadata_contains_canonical_and_provenance_tables() -> None:
 def test_migration_guards_immutable_rows_and_policy_epoch() -> None:
     migration = (
         Path(__file__).parents[1]
-        / "alembic"
+        / "migrations"
         / "versions"
         / "20260815_0001_initial_group_brain.py"
     ).read_text()
