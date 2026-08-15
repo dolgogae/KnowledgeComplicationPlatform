@@ -80,8 +80,21 @@ def get_object_store() -> ContentAddressedObjectStore:
     return ContentAddressedObjectStore(Path(get_settings().object_store_path))
 
 
-def get_vault_sync_service(
-    repository: Annotated[VaultRepository, Depends(get_vault_repository)],
-    object_store: Annotated[ContentAddressedObjectStore, Depends(get_object_store)],
-) -> VaultSyncService:
-    return VaultSyncService(repository, object_store)
+async def get_vault_sync_service(request: Request) -> AsyncIterator[VaultSyncService]:
+    """Resolve an injected runtime service or a request-scoped SQL service.
+
+    Test and demo composition installs a cohesive in-memory service on app state.
+    Production deliberately leaves that slot empty so the SQLAlchemy repository
+    remains bound to the request transaction instead of a stale global session.
+    """
+
+    injected: VaultSyncService | None = getattr(request.app.state, "vault_sync_service", None)
+    if injected is not None:
+        yield injected
+        return
+
+    object_store: ContentAddressedObjectStore = getattr(
+        request.app.state, "object_store", get_object_store()
+    )
+    async with get_session_factory()() as session, session.begin():
+        yield VaultSyncService(SqlAlchemyVaultRepository(session), object_store)

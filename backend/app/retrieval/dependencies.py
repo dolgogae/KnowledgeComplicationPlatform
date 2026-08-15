@@ -9,12 +9,15 @@ from app.retrieval.providers import (
     OpenAICompatibleProvider,
     OpenAIEmbeddingProvider,
 )
-from app.retrieval.repository import InMemoryRetrievalRepository
+from app.retrieval.repository import InMemoryRetrievalRepository, RetrievalRepository
 from app.retrieval.service import RetrievalService
 
 
-def create_default_retrieval_service(settings: Settings) -> RetrievalService:
-    repository = InMemoryRetrievalRepository()
+def create_default_retrieval_service(
+    settings: Settings,
+    repository: RetrievalRepository | None = None,
+) -> RetrievalService:
+    selected_repository = repository or InMemoryRetrievalRepository()
     if settings.ai_provider == "openai":
         provider = OpenAICompatibleProvider(
             base_url=settings.openai_base_url,
@@ -28,12 +31,12 @@ def create_default_retrieval_service(settings: Settings) -> RetrievalService:
             timeout_seconds=settings.provider_timeout_seconds,
         )
         return RetrievalService(
-            repository,
+            selected_repository,
             provider,
             OpenAIEmbeddingProvider(provider),
         )
     return RetrievalService(
-        repository,
+        selected_repository,
         DeterministicFakeLlmProvider(),
         DeterministicFakeEmbeddingProvider(),
     )
