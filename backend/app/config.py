@@ -18,6 +18,14 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     demo_mode: bool = False
     object_store_path: str = "/var/lib/group-brain/objects"
+    github_client_id: str | None = None
+    github_client_secret: str | None = None
+    github_callback_url: str = "http://localhost:8000/v1/auth/github/callback"
+    web_base_url: str = "http://localhost:3000"
+    session_cookie_name: str = "gb_session"
+    session_cookie_secure: bool = True
+    session_ttl_seconds: int = 60 * 60 * 24 * 7
+    oauth_state_ttl_seconds: int = 10 * 60
 
     @model_validator(mode="after")
     def read_database_url_secret(self) -> "Settings":

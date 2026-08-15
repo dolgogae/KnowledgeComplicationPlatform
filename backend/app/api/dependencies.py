@@ -4,47 +4,59 @@ import uuid
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Protocol, cast
+from typing import Annotated
 
-from fastapi import Cookie, Depends, Header, Request
+from fastapi import Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.access.auth_service import AuthService
+from app.access.errors import unauthorized
+from app.access.governance_service import GovernanceService
+from app.access.records import UserRecord
 from app.config import get_settings
 from app.db.session import create_engine, create_session_factory
-from app.schemas.common import ErrorCode
-from app.vault_sync.errors import VaultSyncError
 from app.vault_sync.object_store import ContentAddressedObjectStore
 from app.vault_sync.repository import VaultRepository
 from app.vault_sync.service import VaultSyncService
 from app.vault_sync.sqlalchemy_repository import SqlAlchemyVaultRepository
 
 
-class AuthService(Protocol):
-    async def resolve_user_id(
-        self,
-        authorization: str | None,
-        session_cookie: str | None,
-    ) -> uuid.UUID: ...
+def get_auth_service(request: Request) -> AuthService:
+    return request.app.state.auth_service  # type: ignore[no-any-return]
+
+
+def get_governance_service(request: Request) -> GovernanceService:
+    return request.app.state.governance_service  # type: ignore[no-any-return]
+
+
+async def get_current_user(
+    request: Request,
+    authorization: Annotated[str | None, Header()] = None,
+) -> UserRecord:
+    auth = get_auth_service(request)
+    if authorization is not None:
+        scheme, separator, credential = authorization.partition(" ")
+        if not separator or scheme.lower() != "bearer" or not credential:
+            raise unauthorized("Authorization must use a Bearer token")
+        return await auth.authenticate_bearer(credential)
+    cookie = request.cookies.get(auth.settings.session_cookie_name)
+    return await auth.authenticate_session(cookie)
+
+
+async def get_current_session_user(request: Request) -> UserRecord:
+    auth = get_auth_service(request)
+    cookie = request.cookies.get(auth.settings.session_cookie_name)
+    return await auth.authenticate_session(cookie)
 
 
 async def get_current_user_id(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
-    session_cookie: Annotated[str | None, Cookie(alias="gb_session")] = None,
 ) -> uuid.UUID:
-    """Shared auth seam implemented by group-access and overrideable in isolated tests."""
-
-    auth_service = cast(AuthService | None, getattr(request.app.state, "auth_service", None))
-    if auth_service is None:
-        raise VaultSyncError(
-            ErrorCode.UNAUTHORIZED,
-            "Authentication is required.",
-            status_code=401,
-        )
-    user_id = await auth_service.resolve_user_id(authorization, session_cookie)
-    if not isinstance(user_id, uuid.UUID):
-        raise RuntimeError("AuthService.resolve_user_id must return a UUID")
-    return user_id
+    """Stable auth boundary for Vault APIs and dependency overrides in tests."""
+    auth = get_auth_service(request)
+    cookie = request.cookies.get(auth.settings.session_cookie_name)
+    return await auth.resolve_user_id(authorization, cookie)
 
 
 @lru_cache

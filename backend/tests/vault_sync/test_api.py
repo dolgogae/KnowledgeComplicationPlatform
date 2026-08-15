@@ -73,6 +73,7 @@ def test_http_contract_mounts_routes_and_returns_plugin_shaped_payload(tmp_path:
     finally:
         app.dependency_overrides.clear()
 
+
 def test_http_domain_errors_use_public_error_envelope(tmp_path: Path) -> None:
     owner_id = uuid.UUID(int=2)
     service = VaultSyncService(

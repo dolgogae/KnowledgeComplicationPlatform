@@ -90,9 +90,7 @@ class SqlAlchemyVaultRepository:
             raise not_found("Vault")
         return self._vault_record(row[0], row[1])
 
-    async def get_head(
-        self, owner_id: uuid.UUID, vault_id: uuid.UUID
-    ) -> RevisionRecord | None:
+    async def get_head(self, owner_id: uuid.UUID, vault_id: uuid.UUID) -> RevisionRecord | None:
         vault = await self.get_vault(owner_id, vault_id)
         if vault.head_revision_id is None:
             return None
@@ -265,9 +263,7 @@ class SqlAlchemyVaultRepository:
         )
         return CommitRecord(created, revision, compile_queued)
 
-    async def _lock_owned_vault(
-        self, owner_id: uuid.UUID, vault_id: uuid.UUID
-    ) -> VaultSource:
+    async def _lock_owned_vault(self, owner_id: uuid.UUID, vault_id: uuid.UUID) -> VaultSource:
         vault = await self.session.scalar(
             select(VaultSource)
             .join(PersonalBrain, PersonalBrain.id == VaultSource.personal_brain_id)

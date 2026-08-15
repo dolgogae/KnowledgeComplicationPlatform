@@ -92,9 +92,7 @@ class VaultSyncService:
                 "Idempotency-Key must contain between 1 and 200 characters.",
                 status_code=400,
             )
-        files = tuple(
-            ManifestFile(file.path, file.sha256, file.size) for file in command.files
-        )
+        files = tuple(ManifestFile(file.path, file.sha256, file.size) for file in command.files)
         try:
             total_bytes = validate_manifest(files)
         except ValueError as error:

@@ -1,1 +1,1 @@
-"""HTTP API routers and shared dependencies."""
+"""HTTP API routers and dependencies."""

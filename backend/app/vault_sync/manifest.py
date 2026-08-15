@@ -64,9 +64,7 @@ def validate_manifest(files: Sequence[ManifestFile]) -> int:
 def serialize_manifest(files: Sequence[ManifestFile]) -> bytes:
     document = {
         "version": MANIFEST_VERSION,
-        "files": [
-            {"path": file.path, "sha256": file.sha256, "size": file.size} for file in files
-        ],
+        "files": [{"path": file.path, "sha256": file.sha256, "size": file.size} for file in files],
     }
     return json.dumps(
         document,
@@ -87,9 +85,7 @@ def sync_payload_sha256(
     document = {
         "baseRevisionId": None if base_revision_id is None else str(base_revision_id),
         "manifestSha256": supplied_manifest_sha256,
-        "files": [
-            {"path": file.path, "sha256": file.sha256, "size": file.size} for file in files
-        ],
+        "files": [{"path": file.path, "sha256": file.sha256, "size": file.size} for file in files],
     }
     encoded = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -103,9 +99,7 @@ def diff_manifests(
     current_by_path = {entry.path: entry for entry in current}
     previous_hash_count = Counter(entry.sha256 for entry in previous)
     current_hash_count = Counter(entry.sha256 for entry in current)
-    removed = {
-        entry.path: entry for entry in previous if entry.path not in current_by_path
-    }
+    removed = {entry.path: entry for entry in previous if entry.path not in current_by_path}
     added = {entry.path: entry for entry in current if entry.path not in previous_by_path}
     deltas: list[FileDeltaRecord] = []
 

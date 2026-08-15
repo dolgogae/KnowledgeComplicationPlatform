@@ -69,8 +69,7 @@ def command(entries: list[tuple[str, bytes]], base: uuid.UUID | None = None) -> 
         base_revision_id=base,
         manifest_sha256=manifest_sha256(files),
         files=[
-            FileManifestEntry(path=file.path, sha256=file.sha256, size=file.size)
-            for file in files
+            FileManifestEntry(path=file.path, sha256=file.sha256, size=file.size) for file in files
         ],
     )
 
@@ -277,8 +276,6 @@ async def test_binary_markdown_is_rejected_without_a_blob(harness: Harness, cont
         harness.owner_id, vault_id, command([("bad.md", content)]), "binary"
     )
     with pytest.raises(VaultSyncError) as error:
-        await harness.service.upload_file(
-            harness.owner_id, session.id, digest(content), content
-        )
+        await harness.service.upload_file(harness.owner_id, session.id, digest(content), content)
     assert error.value.code is ErrorCode.BAD_REQUEST
     assert not harness.store.has(digest(content))

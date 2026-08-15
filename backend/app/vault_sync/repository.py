@@ -32,9 +32,7 @@ class VaultRepository(Protocol):
 
     async def get_vault(self, owner_id: uuid.UUID, vault_id: uuid.UUID) -> VaultRecord: ...
 
-    async def get_head(
-        self, owner_id: uuid.UUID, vault_id: uuid.UUID
-    ) -> RevisionRecord | None: ...
+    async def get_head(self, owner_id: uuid.UUID, vault_id: uuid.UUID) -> RevisionRecord | None: ...
 
     async def open_sync_session(
         self, owner_id: uuid.UUID, draft: SyncSessionDraft
@@ -105,9 +103,7 @@ class InMemoryVaultRepository:
             raise not_found("Vault")
         return vault
 
-    async def get_head(
-        self, owner_id: uuid.UUID, vault_id: uuid.UUID
-    ) -> RevisionRecord | None:
+    async def get_head(self, owner_id: uuid.UUID, vault_id: uuid.UUID) -> RevisionRecord | None:
         vault = await self.get_vault(owner_id, vault_id)
         return None if vault.head_revision_id is None else self.revisions[vault.head_revision_id]
 
@@ -255,9 +251,7 @@ class InMemoryVaultRepository:
             raise not_found("Vault")
         return vault
 
-    def _enqueue_compiles(
-        self, vault_id: uuid.UUID, revision_id: uuid.UUID, now: datetime
-    ) -> bool:
+    def _enqueue_compiles(self, vault_id: uuid.UUID, revision_id: uuid.UUID, now: datetime) -> bool:
         groups = self.active_groups_by_vault.get(vault_id, set())
         for group_id in groups:
             self.queued_compiles[group_id] = QueuedCompile(
