@@ -267,9 +267,7 @@ class GovernanceService:
                     if grant.membership_id == membership.id
                     and grant.state in {GrantState.PENDING, GrantState.ACTIVE, GrantState.PAUSED}
                 ]
-            had_visible_grant = any(
-                grant.state is GrantState.ACTIVE for grant in affected_grants
-            )
+            had_visible_grant = any(grant.state is GrantState.ACTIVE for grant in affected_grants)
             if visibility_changed:
                 epoch = self._bump_epoch(group)
                 for grant in affected_grants:

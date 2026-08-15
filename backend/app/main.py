@@ -16,8 +16,10 @@ from app.access.repository import InMemoryAccessRepository
 from app.api.auth import router as auth_router
 from app.api.auth import tokens_router
 from app.api.groups import router as groups_router
+from app.api.vaults import router as vault_router
 from app.config import Settings, get_settings
 from app.schemas.common import ApiError, ErrorCode, ErrorResponse
+from app.vault_sync.errors import VaultSyncError
 
 
 class HealthResponse(BaseModel):
@@ -72,6 +74,23 @@ def create_app(
             content=body.model_dump(mode="json", by_alias=True),
         )
 
+    @application.exception_handler(VaultSyncError)
+    async def vault_sync_error_handler(request: Request, exc: VaultSyncError) -> JSONResponse:
+        request_id = _request_id(request)
+        body = ErrorResponse(
+            error=ApiError(
+                code=exc.code,
+                message=exc.message,
+                request_id=request_id,
+                details=exc.details,
+            )
+        )
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(mode="json", by_alias=True),
+            headers={"X-Request-ID": request_id},
+        )
+
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(
         request: Request, exc: RequestValidationError
@@ -97,6 +116,7 @@ def create_app(
     application.include_router(auth_router, prefix="/v1")
     application.include_router(tokens_router, prefix="/v1")
     application.include_router(groups_router, prefix="/v1")
+    application.include_router(vault_router)
     return application
 
 

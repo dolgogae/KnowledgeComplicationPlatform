@@ -93,9 +93,7 @@ def _group_detail(service: GovernanceService, group: GroupRecord) -> GroupDetail
     )
 
 
-def _membership_view(
-    service: GovernanceService, membership: MembershipRecord
-) -> MembershipView:
+def _membership_view(service: GovernanceService, membership: MembershipRecord) -> MembershipView:
     user = service.repository.users[membership.user_id]
     return MembershipView(
         id=membership.id,
