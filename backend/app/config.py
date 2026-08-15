@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,12 @@ class Settings(BaseSettings):
     session_cookie_secure: bool = True
     session_ttl_seconds: int = 60 * 60 * 24 * 7
     oauth_state_ttl_seconds: int = 10 * 60
+    ai_provider: Literal["fake", "openai"] = "fake"
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    llm_model: str = "gpt-5.6-luna"
+    embedding_model: str = "text-embedding-3-small"
+    provider_timeout_seconds: float = 60.0
 
     @model_validator(mode="after")
     def read_database_url_secret(self) -> "Settings":
