@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import tempfile
 import uuid
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -24,6 +26,9 @@ from app.retrieval.errors import RetrievalError
 from app.retrieval.service import RetrievalService
 from app.schemas.common import ApiError, ErrorCode, ErrorResponse
 from app.vault_sync.errors import VaultSyncError
+from app.vault_sync.object_store import ContentAddressedObjectStore
+from app.vault_sync.repository import InMemoryVaultRepository, VaultRepository
+from app.vault_sync.service import VaultSyncService
 
 
 class HealthResponse(BaseModel):
@@ -42,6 +47,9 @@ def create_app(
     repository: InMemoryAccessRepository | None = None,
     github: GithubOAuthClient | None = None,
     retrieval_service: RetrievalService | None = None,
+    vault_sync_service: VaultSyncService | None = None,
+    vault_repository: VaultRepository | None = None,
+    object_store: ContentAddressedObjectStore | None = None,
 ) -> FastAPI:
     configured = settings or get_settings()
     repo = repository or InMemoryAccessRepository()
@@ -66,6 +74,29 @@ def create_app(
     application.state.retrieval_service = retrieval_service or create_default_retrieval_service(
         configured
     )
+    selected_store = object_store
+    if selected_store is None:
+        root = (
+            Path(configured.object_store_path)
+            if configured.environment == "production"
+            else Path(tempfile.mkdtemp(prefix="group-brain-objects-"))
+        )
+        selected_store = ContentAddressedObjectStore(root)
+    application.state.object_store = selected_store
+    if vault_sync_service is not None:
+        application.state.vault_sync_service = vault_sync_service
+    elif vault_repository is not None:
+        application.state.vault_sync_service = VaultSyncService(
+            vault_repository,
+            selected_store,
+        )
+    elif configured.environment == "production":
+        application.state.vault_sync_service = None
+    else:
+        application.state.vault_sync_service = VaultSyncService(
+            InMemoryVaultRepository(),
+            selected_store,
+        )
 
     @application.exception_handler(AccessError)
     async def access_error_handler(request: Request, exc: AccessError) -> JSONResponse:
