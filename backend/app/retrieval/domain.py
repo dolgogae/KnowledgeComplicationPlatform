@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.db.enums import CompileState
+from app.mcp.types import NormalizedSearchResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,15 +140,7 @@ class BaselineSearchResult:
     semantic: tuple[RetrievalCandidate, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class McpCandidate:
-    chunk_id: uuid.UUID
-    engine: str
-    rank: int
-    native_score: float | None
-    score_kind: str
-    matched_reason: str
-    latency_ms: float
+McpCandidate = NormalizedSearchResult
 
 
 @dataclass(frozen=True, slots=True)

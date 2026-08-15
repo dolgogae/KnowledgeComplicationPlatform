@@ -1,11 +1,16 @@
 import asyncio
 import logging
 import signal
+from typing import Protocol
 
 from app.config import get_settings
 
 
-async def run() -> None:
+class WorkerDispatcher(Protocol):
+    async def run(self, stopped: asyncio.Event) -> None: ...
+
+
+async def run(dispatcher: WorkerDispatcher | None = None) -> None:
     settings = get_settings()
     logging.basicConfig(level=settings.log_level)
     logger = logging.getLogger("group-brain-worker")
@@ -16,7 +21,10 @@ async def run() -> None:
         loop.add_signal_handler(signum, stopped.set)
 
     logger.info("worker_ready", extra={"environment": settings.environment})
-    await stopped.wait()
+    if dispatcher is None:
+        await stopped.wait()
+    else:
+        await dispatcher.run(stopped)
     logger.info("worker_stopped")
 
 

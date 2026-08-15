@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
 from collections.abc import Iterable, Sequence
 
@@ -16,7 +15,7 @@ from app.retrieval.domain import (
     RetrievalCandidate,
 )
 from app.retrieval.errors import BaselineUnavailable, RetrievalError, not_found, version_gone
-from app.retrieval.mcp import McpSearchAdapter
+from app.retrieval.mcp import AdapterMcpSearchSource, McpSearchAdapter, McpSearchSource
 from app.retrieval.providers import EmbeddingProvider, LlmProvider, ProviderError
 from app.retrieval.repository import RetrievalRepository
 from app.retrieval.scoring import RRF_LIMIT, reciprocal_rank_fusion, rerank_candidates
@@ -45,11 +44,16 @@ class RetrievalService:
         embedding_provider: EmbeddingProvider,
         *,
         mcp_adapters: Sequence[McpSearchAdapter] = (),
+        mcp_source: McpSearchSource | None = None,
     ) -> None:
+        if mcp_adapters and mcp_source is not None:
+            raise ValueError("Configure either mcp_adapters or mcp_source, not both")
         self.repository = repository
         self.llm_provider = llm_provider
         self.embedding_provider = embedding_provider
-        self.mcp_adapters = tuple(mcp_adapters)
+        self.mcp_source = mcp_source or (
+            AdapterMcpSearchSource(tuple(mcp_adapters)) if mcp_adapters else None
+        )
 
     async def explorer(
         self,
@@ -278,23 +282,14 @@ class RetrievalService:
     async def _search_mcp(
         self, pin: QueryPin, question: str
     ) -> tuple[tuple[tuple[McpCandidate, ...], ...], tuple[str, ...]]:
-        if not self.mcp_adapters:
+        if self.mcp_source is None:
             return (), ()
-        raw = await asyncio.gather(
-            *(
-                adapter.search(pin.version.id, question, limit=RRF_LIMIT)
-                for adapter in self.mcp_adapters
-            ),
-            return_exceptions=True,
+        batch = await self.mcp_source.search(
+            pin.version.id,
+            question,
+            limit=RRF_LIMIT,
         )
-        results: list[tuple[McpCandidate, ...]] = []
-        degraded: list[str] = []
-        for adapter, result in zip(self.mcp_adapters, raw, strict=True):
-            if isinstance(result, BaseException):
-                degraded.append(adapter.engine)
-                continue
-            results.append(tuple(result))
-        return tuple(results), tuple(degraded)
+        return batch.ranked_lists, batch.degraded_engines
 
     async def _visible_claims(
         self, pin: QueryPin, claims: Sequence[ClaimRecord]
