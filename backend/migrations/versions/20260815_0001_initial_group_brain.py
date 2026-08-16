@@ -665,10 +665,17 @@ def upgrade() -> None:
           RAISE EXCEPTION '% rows are immutable', TG_TABLE_NAME USING ERRCODE = '55000';
         END;
         $$ LANGUAGE plpgsql;
-
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER vault_revisions_immutable
           BEFORE UPDATE OR DELETE ON vault_revisions
           FOR EACH ROW EXECUTE FUNCTION prevent_immutable_row_change();
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER vault_file_revisions_immutable
           BEFORE UPDATE OR DELETE ON vault_file_revisions
           FOR EACH ROW EXECUTE FUNCTION prevent_immutable_row_change();
@@ -687,7 +694,10 @@ def upgrade() -> None:
           RETURN NEW;
         END;
         $$ LANGUAGE plpgsql;
-
+        """
+    )
+    op.execute(
+        """
         CREATE FUNCTION guard_group_version_delete() RETURNS trigger AS $$
         BEGIN
           IF OLD.state IN ('READY', 'READY_DEGRADED') THEN
@@ -696,10 +706,17 @@ def upgrade() -> None:
           RETURN OLD;
         END;
         $$ LANGUAGE plpgsql;
-
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER group_versions_update_guard
           BEFORE UPDATE ON group_brain_versions
           FOR EACH ROW EXECUTE FUNCTION guard_group_version_update();
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER group_versions_delete_guard
           BEFORE DELETE ON group_brain_versions
           FOR EACH ROW EXECUTE FUNCTION guard_group_version_delete();
@@ -715,7 +732,10 @@ def upgrade() -> None:
           RETURN NEW;
         END;
         $$ LANGUAGE plpgsql;
-
+        """
+    )
+    op.execute(
+        """
         CREATE TRIGGER group_brains_policy_epoch_guard
           BEFORE UPDATE OF policy_epoch ON group_brains
           FOR EACH ROW EXECUTE FUNCTION guard_policy_epoch();
