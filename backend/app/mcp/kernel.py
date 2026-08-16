@@ -61,26 +61,24 @@ class McpProviderKernel:
     async def search_all(
         self, artifacts: Mapping[str, ArtifactReference], query: str
     ) -> SearchSummary:
-        outcomes: list[ProviderSearchOutcome] = []
-        degraded: list[str] = []
-        for provider in self._providers:
+        async def search_one(provider: McpProvider) -> ProviderSearchOutcome:
             artifact = artifacts.get(provider.engine)
             if artifact is None:
-                detail = "artifact unavailable"
-                outcomes.append(ProviderSearchOutcome(provider.engine, (), detail))
-                degraded.append(provider.engine)
-                continue
+                return ProviderSearchOutcome(provider.engine, (), "artifact unavailable")
             try:
                 results = tuple(await provider.search(artifact, query))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 detail = f"{type(exc).__name__}: {exc}"
-                outcomes.append(ProviderSearchOutcome(provider.engine, (), detail))
-                degraded.append(provider.engine)
-            else:
-                outcomes.append(ProviderSearchOutcome(provider.engine, results))
-        return SearchSummary(tuple(outcomes), tuple(degraded), baseline_available=True)
+                return ProviderSearchOutcome(provider.engine, (), detail)
+            return ProviderSearchOutcome(provider.engine, results)
+
+        outcomes = tuple(
+            await asyncio.gather(*(search_one(provider) for provider in self._providers))
+        )
+        degraded = tuple(outcome.engine for outcome in outcomes if outcome.error is not None)
+        return SearchSummary(outcomes, degraded, baseline_available=True)
 
     async def health(self) -> tuple[ProviderHealth, ...]:
         return tuple([await provider.health() for provider in self._providers])

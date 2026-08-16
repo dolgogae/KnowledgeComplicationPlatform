@@ -64,7 +64,7 @@ def create_app(
     configured = settings or get_settings()
     configure_json_logging(configured.log_level)
     repo = repository or InMemoryAccessRepository()
-    use_sql_access = configured.environment == "production" and repository is None
+    use_sql_access = configured.environment.casefold() == "production" and repository is None
     github_client = github
     if github_client is None and configured.github_client_id and configured.github_client_secret:
         github_client = HttpGithubOAuthClient(
@@ -93,7 +93,7 @@ def create_app(
     selected_retrieval_service = retrieval_service
     if (
         runtime is None
-        and configured.environment != "production"
+        and configured.environment.casefold() != "production"
         and selected_vault_service is None
         and vault_repository is None
         and selected_retrieval_service is None
@@ -111,7 +111,7 @@ def create_app(
             vault_repository,
             selected_store,
         )
-    if selected_vault_service is None and configured.environment != "production":
+    if selected_vault_service is None and configured.environment.casefold() != "production":
         selected_vault_service = VaultSyncService(InMemoryVaultRepository(), selected_store)
 
     application.state.settings = configured
@@ -135,6 +135,7 @@ def create_app(
         selected_retrieval_service or create_default_retrieval_service(configured)
     )
     application.state.vault_sync_service = selected_vault_service
+    application.router.add_event_handler("shutdown", application.state.retrieval_service.close)
     install_observability(application, environment=configured.environment)
 
     @application.exception_handler(AccessError)

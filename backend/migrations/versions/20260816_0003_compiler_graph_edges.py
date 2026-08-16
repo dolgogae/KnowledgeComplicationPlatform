@@ -17,6 +17,18 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    op.drop_constraint(
+        "uq_group_brain_versions_group_input_checksum",
+        "group_brain_versions",
+        type_="unique",
+    )
+    op.create_index(
+        "uq_group_brain_versions_ready_input",
+        "group_brain_versions",
+        ["group_brain_id", "input_checksum"],
+        unique=True,
+        postgresql_where=sa.text("state IN ('READY', 'READY_DEGRADED')"),
+    )
     op.create_table(
         "graph_edges",
         sa.Column("id", sa.Uuid(), primary_key=True, nullable=False),
@@ -74,3 +86,9 @@ def downgrade() -> None:
     op.drop_index("ix_graph_edges_target", table_name="graph_edges")
     op.drop_index("ix_graph_edges_source", table_name="graph_edges")
     op.drop_table("graph_edges")
+    op.drop_index("uq_group_brain_versions_ready_input", table_name="group_brain_versions")
+    op.create_unique_constraint(
+        "uq_group_brain_versions_group_input_checksum",
+        "group_brain_versions",
+        ["group_brain_id", "input_checksum"],
+    )

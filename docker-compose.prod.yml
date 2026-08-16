@@ -104,6 +104,7 @@ services:
       - "8000"
     volumes:
       - object-store:/var/lib/group-brain/objects
+      - provider-workspaces:/var/lib/group-brain/providers
 
   worker:
     <<: *backend

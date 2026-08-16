@@ -9,11 +9,11 @@ import shutil
 import tempfile
 import uuid
 from dataclasses import asdict, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.access.sqlalchemy_repository import group_advisory_key
@@ -39,7 +39,7 @@ from app.db.models import (
     VaultRevision,
     VaultSource,
 )
-from app.mcp.runtime import create_mcp_kernel
+from app.mcp.runtime import ALL_MCP_ENGINES, create_mcp_kernel
 from app.mcp.sqlalchemy_records import TransactionalEngineArtifactRepository
 from app.vault_sync.object_store import ContentAddressedObjectStore
 
@@ -84,21 +84,45 @@ class SqlCompileWorker:
         """Atomically claim one due job without blocking another dispatcher."""
 
         async with self.session_factory() as session, session.begin():
+            await self._expire_stale_leases(session)
+            candidate = (
+                await session.execute(
+                    select(CompileJob.id, CompileJob.group_brain_id)
+                    .join(GroupBrainVersion, GroupBrainVersion.id == CompileJob.group_version_id)
+                    .where(
+                        CompileJob.state == CompileState.QUEUED,
+                        CompileJob.available_at <= func.now(),
+                        GroupBrainVersion.state == CompileState.QUEUED,
+                    )
+                    .order_by(CompileJob.available_at, CompileJob.created_at, CompileJob.id)
+                    .limit(1)
+                )
+            ).one_or_none()
+            if candidate is None:
+                return None
+            job_id, group_id = candidate
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"),
+                {"key": group_advisory_key(group_id)},
+            )
             job = await session.scalar(
                 select(CompileJob)
                 .join(GroupBrainVersion, GroupBrainVersion.id == CompileJob.group_version_id)
                 .where(
+                    CompileJob.id == job_id,
                     CompileJob.state == CompileState.QUEUED,
                     CompileJob.available_at <= func.now(),
                     GroupBrainVersion.state == CompileState.QUEUED,
                 )
-                .order_by(CompileJob.available_at, CompileJob.created_at, CompileJob.id)
-                .limit(1)
                 .with_for_update(skip_locked=True, of=CompileJob)
             )
             if job is None:
                 return None
-            version = await session.get(GroupBrainVersion, job.group_version_id)
+            version = await session.scalar(
+                select(GroupBrainVersion)
+                .where(GroupBrainVersion.id == job.group_version_id)
+                .with_for_update()
+            )
             if version is None:
                 raise RuntimeError("compile job points to a missing version")
             job.state = CompileState.BUILDING
@@ -109,12 +133,89 @@ class SqlCompileWorker:
             await session.flush()
             return job.id, job.group_brain_id
 
+    async def _expire_stale_leases(self, session: AsyncSession) -> None:
+        threshold = datetime.now(UTC) - timedelta(seconds=self.settings.worker_stale_seconds)
+        stale = (
+            await session.execute(
+                select(CompileJob.id, CompileJob.group_brain_id)
+                .where(
+                    CompileJob.state.in_((CompileState.BUILDING, CompileState.VALIDATING)),
+                    CompileJob.locked_at < threshold,
+                )
+                .order_by(CompileJob.group_brain_id, CompileJob.id)
+            )
+        ).all()
+        for job_id, group_id in stale:
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"),
+                {"key": group_advisory_key(group_id)},
+            )
+            job = await session.scalar(
+                select(CompileJob)
+                .where(
+                    CompileJob.id == job_id,
+                    CompileJob.state.in_((CompileState.BUILDING, CompileState.VALIDATING)),
+                    CompileJob.locked_at < threshold,
+                )
+                .with_for_update(skip_locked=True)
+            )
+            if job is None:
+                continue
+            version = await session.scalar(
+                select(GroupBrainVersion)
+                .where(GroupBrainVersion.id == job.group_version_id)
+                .with_for_update()
+            )
+            job.state = CompileState.FAILED
+            job.completed_at = datetime.now(UTC)
+            if version is not None and version.state in {
+                CompileState.BUILDING,
+                CompileState.VALIDATING,
+            }:
+                version.state = CompileState.FAILED
+                version.failure_code = "WORKER_LEASE_EXPIRED"
+                version.failure_detail = (
+                    f"worker {job.locked_by or 'unknown'} did not finish within "
+                    f"{self.settings.worker_stale_seconds}s"
+                )
+
     async def process(self, job_id: uuid.UUID) -> None:
+        heartbeat_stop = asyncio.Event()
+        heartbeat = asyncio.create_task(self._heartbeat(job_id, heartbeat_stop))
         try:
             await self._process(job_id)
         except Exception as exc:
             LOGGER.exception("compile_job_failed", extra={"job_id": str(job_id)})
             await self._fail(job_id, exc)
+        finally:
+            heartbeat_stop.set()
+            await heartbeat
+
+    async def _heartbeat(self, job_id: uuid.UUID, stopped: asyncio.Event) -> None:
+        interval = min(30.0, self.settings.worker_stale_seconds / 3)
+        while not stopped.is_set():
+            try:
+                await asyncio.wait_for(stopped.wait(), interval)
+                return
+            except TimeoutError:
+                pass
+            try:
+                async with self.session_factory() as session, session.begin():
+                    await session.execute(
+                        update(CompileJob)
+                        .where(
+                            CompileJob.id == job_id,
+                            CompileJob.state == CompileState.BUILDING,
+                            CompileJob.locked_by == self.worker_id,
+                        )
+                        .values(locked_at=datetime.now(UTC))
+                    )
+            except Exception:
+                LOGGER.warning(
+                    "compile_job_heartbeat_failed",
+                    extra={"job_id": str(job_id)},
+                    exc_info=True,
+                )
 
     async def _process(self, job_id: uuid.UUID) -> None:
         snapshot = await self._snapshot(job_id)
@@ -123,16 +224,21 @@ class SqlCompileWorker:
         source, version_id = snapshot
         artifact = await asyncio.to_thread(self.compiler.compile, version_id, source)
         validate_artifact(artifact, source)
-        frozen_vault = self._materialize_frozen_vault(version_id, source, artifact)
-        kernel = create_mcp_kernel(
-            self.settings,
-            TransactionalEngineArtifactRepository(self.session_factory),
-        )
+        artifact_repository = TransactionalEngineArtifactRepository(self.session_factory)
         try:
-            mcp = await kernel.build_all(version_id, frozen_vault)
-        finally:
-            await kernel.close()
-        artifact = replace(artifact, degraded_engines=mcp.degraded_engines)
+            frozen_vault = self._materialize_frozen_vault(version_id, source, artifact)
+            kernel = create_mcp_kernel(self.settings, artifact_repository)
+            try:
+                mcp = await kernel.build_all(version_id, frozen_vault)
+            finally:
+                await kernel.close()
+            degraded = mcp.degraded_engines
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {exc}"
+            for engine in ALL_MCP_ENGINES:
+                await artifact_repository.ensure_failed(version_id, engine, detail)
+            degraded = ALL_MCP_ENGINES
+        artifact = replace(artifact, degraded_engines=degraded)
         validate_artifact(artifact, source)
         await self._validate_persist_activate(job_id, source, artifact)
 
@@ -164,6 +270,11 @@ class SqlCompileWorker:
                 return None
 
             source = await self._freeze_input(session, group, version.created_at)
+            if version.policy_epoch != source.policy_epoch:
+                version.state = CompileState.SUPERSEDED
+                job.state = CompileState.SUPERSEDED
+                job.completed_at = datetime.now(UTC)
+                return None
             duplicate = await session.scalar(
                 select(GroupBrainVersion.id).where(
                     GroupBrainVersion.group_brain_id == group.id,
@@ -179,7 +290,6 @@ class SqlCompileWorker:
                 return None
 
             version.input_checksum = source.input_checksum
-            version.policy_epoch = source.policy_epoch
             version.model_ids = dict(source.model_ids)
             version.prompt_version = source.prompt_version
             version.chunker_version = source.chunker_version
@@ -219,6 +329,22 @@ class SqlCompileWorker:
 
             current = await self._freeze_input(session, group, source.compiled_at)
             if current.input_checksum != source.input_checksum:
+                version.state = CompileState.SUPERSEDED
+                job.state = CompileState.SUPERSEDED
+                job.completed_at = datetime.now(UTC)
+                return
+            duplicate = await session.scalar(
+                select(GroupBrainVersion.id).where(
+                    GroupBrainVersion.group_brain_id == group.id,
+                    GroupBrainVersion.id != version.id,
+                    GroupBrainVersion.input_checksum == source.input_checksum,
+                    (GroupBrainVersion.sequence < version.sequence)
+                    | GroupBrainVersion.state.in_(
+                        (CompileState.READY, CompileState.READY_DEGRADED)
+                    ),
+                )
+            )
+            if duplicate is not None:
                 version.state = CompileState.SUPERSEDED
                 job.state = CompileState.SUPERSEDED
                 job.completed_at = datetime.now(UTC)

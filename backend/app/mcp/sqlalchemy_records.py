@@ -131,3 +131,36 @@ class TransactionalEngineArtifactRepository:
     async def destroyed(self, group_version_id: uuid.UUID, engine: str) -> None:
         async with self.session_factory() as session, session.begin():
             await SqlAlchemyEngineArtifactRepository(session).destroyed(group_version_id, engine)
+
+    async def ensure_failed(self, group_version_id: uuid.UUID, engine: str, detail: str) -> None:
+        async with self.session_factory() as session, session.begin():
+            row = await session.scalar(
+                select(EngineArtifact)
+                .where(
+                    EngineArtifact.group_version_id == group_version_id,
+                    EngineArtifact.engine == engine,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                session.add(
+                    EngineArtifact(
+                        id=uuid.uuid4(),
+                        group_version_id=group_version_id,
+                        engine=engine,
+                        state=EngineArtifactState.FAILED,
+                        build_metadata={"failureDetail": detail[:2_000]},
+                    )
+                )
+            elif row.state is EngineArtifactState.BUILDING:
+                row.state = EngineArtifactState.FAILED
+                row.build_metadata = {"failureDetail": detail[:2_000]}
+
+
+class TransactionalArtifactResolver:
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+        self.session_factory = session_factory
+
+    async def for_version(self, version_id: uuid.UUID) -> Mapping[str, ArtifactReference]:
+        async with self.session_factory() as session:
+            return await SqlAlchemyArtifactResolver(session).for_version(version_id)

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     mcp_benchmark_timeout_seconds: float = Field(default=300.0, gt=0, le=600)
     compile_concurrency: int = Field(default=1, ge=1, le=4)
     worker_poll_seconds: float = Field(default=1.0, gt=0, le=30)
+    worker_stale_seconds: int = Field(default=300, ge=300, le=86_400)
     compiler_embedding_batch_size: int = Field(default=64, ge=1, le=256)
     compiler_embedding_max_chars: int = Field(default=6_000, ge=1_000, le=100_000)
     mcp_node_runtime_root: Path = Path("/opt/group-brain/providers/npm-runtime")

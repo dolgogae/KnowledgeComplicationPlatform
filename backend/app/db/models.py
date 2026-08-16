@@ -295,8 +295,16 @@ class ContributionGrant(TimestampMixin, Base):
 class GroupBrainVersion(TimestampMixin, Base):
     __tablename__ = "group_brain_versions"
     __table_args__ = (
-        UniqueConstraint("group_brain_id", "sequence"),
-        UniqueConstraint("group_brain_id", "input_checksum"),
+        UniqueConstraint(
+            "group_brain_id", "sequence", name="uq_group_brain_versions_group_sequence"
+        ),
+        Index(
+            "uq_group_brain_versions_ready_input",
+            "group_brain_id",
+            "input_checksum",
+            unique=True,
+            postgresql_where=text("state IN ('READY', 'READY_DEGRADED')"),
+        ),
         CheckConstraint("sequence > 0", name="positive_sequence"),
         CheckConstraint("policy_epoch >= 0", name="version_nonnegative_policy_epoch"),
         CheckConstraint(

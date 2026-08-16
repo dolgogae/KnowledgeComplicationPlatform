@@ -233,9 +233,9 @@ class SqlAlchemyAccessStore:
 
     async def _lock_groups(self, group_ids: tuple[uuid.UUID, ...]) -> None:
         for group_id in group_ids:
-            # The compiler holds the session-scoped variant of this exact key
-            # for the full compile lifetime. Policy writes wait for it, then
-            # take the activation row lock before changing epoch/state.
+            # Compiler snapshot and activation phases take this same xact lock.
+            # External LLM/MCP work runs without it, so policy writes can revoke
+            # immediately and make the final activation check supersede the job.
             await self.session.execute(
                 text("SELECT pg_advisory_xact_lock(:lock_key)"),
                 {"lock_key": group_advisory_key(group_id)},

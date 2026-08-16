@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import uuid
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -131,9 +132,26 @@ def create_mcp_kernel(
     artifact_repository: EngineArtifactRepository,
 ) -> McpProviderKernel:
     lock_path = settings.mcp_lock_path or repository_lock_path()
-    lock = McpLock.load(lock_path)
-    raw = _raw_lock(lock_path)
-    workspaces = IsolatedWorkspaceManager(Path(settings.provider_workspace_path) / "artifacts")
+    try:
+        workspaces = IsolatedWorkspaceManager(Path(settings.provider_workspace_path) / "artifacts")
+    except OSError as exc:
+        workspaces = IsolatedWorkspaceManager(Path(tempfile.mkdtemp(prefix="kcp-mcp-disabled-")))
+        detail = f"MCP workspace unavailable: {type(exc).__name__}: {exc}"
+        return McpProviderKernel(
+            tuple(UnavailableMcpProvider(engine, detail) for engine in ALL_MCP_ENGINES),
+            workspaces,
+            artifact_repository,
+        )
+    try:
+        lock = McpLock.load(lock_path)
+        raw = _raw_lock(lock_path)
+    except Exception as exc:
+        detail = f"MCP lock unavailable: {type(exc).__name__}: {exc}"
+        return McpProviderKernel(
+            tuple(UnavailableMcpProvider(engine, detail) for engine in ALL_MCP_ENGINES),
+            workspaces,
+            artifact_repository,
+        )
     providers: list[McpProvider] = []
     for engine in ALL_MCP_ENGINES:
         try:
