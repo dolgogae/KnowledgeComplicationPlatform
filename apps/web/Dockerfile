@@ -9,6 +9,7 @@ RUN npm ci
 
 FROM dependencies AS builder
 COPY apps/web apps/web
+COPY packages/contracts packages/contracts
 RUN npm run build --workspace @group-brain/web
 
 FROM dependencies AS production-dependencies
@@ -20,6 +21,8 @@ WORKDIR /workspace
 COPY --from=production-dependencies --chown=node:node /workspace/node_modules node_modules
 COPY --chown=node:node package.json ./
 COPY --chown=node:node apps/web/package.json apps/web/package.json
+COPY --chown=node:node packages/contracts/package.json packages/contracts/package.json
+COPY --chown=node:node packages/contracts/src packages/contracts/src
 COPY --from=builder --chown=node:node /workspace/apps/web/.next apps/web/.next
 USER node
 EXPOSE 3000
