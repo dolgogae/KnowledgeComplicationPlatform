@@ -5,11 +5,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.access.auth_service import AuthService
 from app.access.errors import AccessError
@@ -197,6 +199,36 @@ def create_app(
             status_code=exc.status_code,
             content=body.model_dump(mode="json", by_alias=True),
             headers={"X-Request-ID": request_id},
+        )
+
+    @application.exception_handler(StarletteHTTPException)
+    async def framework_http_error_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> Response:
+        if exc.status_code not in {
+            status.HTTP_404_NOT_FOUND,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        }:
+            return await http_exception_handler(request, exc)
+        request_id = _request_id(request)
+        code = (
+            ErrorCode.NOT_FOUND
+            if exc.status_code == status.HTTP_404_NOT_FOUND
+            else ErrorCode.BAD_REQUEST
+        )
+        body = ErrorResponse(
+            error=ApiError(
+                code=code,
+                message=str(exc.detail),
+                request_id=request_id,
+            )
+        )
+        headers = dict(exc.headers or {})
+        headers["X-Request-ID"] = request_id
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(mode="json", by_alias=True),
+            headers=headers,
         )
 
     @application.exception_handler(RequestValidationError)
