@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import tempfile
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.access.auth_service import AuthService
 from app.access.errors import AccessError
@@ -22,6 +25,7 @@ from app.api.groups import router as groups_router
 from app.api.knowledge import router as knowledge_router
 from app.api.vaults import router as vault_router
 from app.config import Settings, get_settings
+from app.db.readiness import check_database_readiness
 from app.demo_runtime import (
     AccessBackedRetrievalRepository,
     AccessBridgedVaultRepository,
@@ -44,6 +48,12 @@ class HealthResponse(BaseModel):
     environment: str
 
 
+class ReadinessResponse(BaseModel):
+    status: str
+    service: str
+    database: str
+
+
 def _request_id(request: Request) -> str:
     return getattr(request.state, "request_id", None) or request.headers.get(
         "x-request-id", str(uuid.uuid4())
@@ -60,6 +70,7 @@ def create_app(
     vault_repository: VaultRepository | None = None,
     object_store: ContentAddressedObjectStore | None = None,
     demo_runtime: DemoRuntime | None = None,
+    readiness_check: Callable[[], Awaitable[None]] | None = None,
 ) -> FastAPI:
     configured = settings or get_settings()
     configure_json_logging(configured.log_level)
@@ -83,7 +94,7 @@ def create_app(
     if selected_store is None:
         root = (
             Path(configured.object_store_path)
-            if configured.environment == "production"
+            if configured.environment.casefold() == "production"
             else Path(tempfile.mkdtemp(prefix="group-brain-objects-"))
         )
         selected_store = ContentAddressedObjectStore(root)
@@ -136,6 +147,9 @@ def create_app(
     )
     application.state.vault_sync_service = selected_vault_service
     application.router.add_event_handler("shutdown", application.state.retrieval_service.close)
+    application.state.readiness_check = readiness_check or (
+        lambda: check_database_readiness(configured.database_url)
+    )
     install_observability(application, environment=configured.environment)
 
     @application.exception_handler(AccessError)
@@ -188,6 +202,36 @@ def create_app(
             headers={"X-Request-ID": request_id},
         )
 
+    @application.exception_handler(StarletteHTTPException)
+    async def framework_http_error_handler(
+        request: Request, exc: StarletteHTTPException
+    ) -> Response:
+        if exc.status_code not in {
+            status.HTTP_404_NOT_FOUND,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        }:
+            return await http_exception_handler(request, exc)
+        request_id = _request_id(request)
+        code = (
+            ErrorCode.NOT_FOUND
+            if exc.status_code == status.HTTP_404_NOT_FOUND
+            else ErrorCode.BAD_REQUEST
+        )
+        body = ErrorResponse(
+            error=ApiError(
+                code=code,
+                message=str(exc.detail),
+                request_id=request_id,
+            )
+        )
+        headers = dict(exc.headers or {})
+        headers["X-Request-ID"] = request_id
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=body.model_dump(mode="json", by_alias=True),
+            headers=headers,
+        )
+
     @application.exception_handler(RequestValidationError)
     async def validation_error_handler(
         request: Request, exc: RequestValidationError
@@ -212,6 +256,30 @@ def create_app(
             status="ok",
             service="group-brain-api",
             environment=configured.environment,
+        )
+
+    @application.get(
+        "/readyz",
+        response_model=ReadinessResponse,
+        responses={503: {"model": ReadinessResponse}},
+        tags=["system"],
+    )
+    async def readiness() -> ReadinessResponse | JSONResponse:
+        try:
+            await application.state.readiness_check()
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "service": "group-brain-api",
+                    "database": "unavailable_or_unmigrated",
+                },
+            )
+        return ReadinessResponse(
+            status="ready",
+            service="group-brain-api",
+            database="ready",
         )
 
     application.include_router(auth_router, prefix="/v1")

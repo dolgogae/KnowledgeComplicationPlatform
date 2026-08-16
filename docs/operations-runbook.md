@@ -25,15 +25,19 @@ empty only while `KCP_AI_PROVIDER=fake`. Keep `secrets/` root-owned, mode `0700`
 mode `0600`. Never place secret values in `.env.production`, Compose output, shell arguments, or
 the repository.
 
-Review the resolved configuration, migrate, and start:
+Review the resolved configuration and start:
 
 ```sh
 make release-config
-docker compose --env-file .env.production -f docker-compose.prod.yml run --rm api alembic upgrade head
 make release
-curl --fail --silent --show-error https://group-brain.example.com/healthz
+curl --fail --silent --show-error https://group-brain.example.com/readyz
 curl --fail --silent --show-error https://group-brain.example.com/metrics
 ```
+
+Compose runs the one-shot `migrate` service before either the API or worker can start. A failed
+migration blocks both application processes, and the API and worker health checks verify that the
+database is reachable and its `alembic_version` exactly matches the single schema head shipped in
+the image. `/healthz` remains process liveness; use `/readyz` for traffic admission.
 
 Production settings reject demo mode, insecure session cookies, and compiler concurrency other
 than one even if a later Compose edit attempts to enable them. The worker is also the MCP process
@@ -122,8 +126,9 @@ live version ID/checksum, evidence snippets, a cited query, and that revoked sou
 
 1. Read migrations and release notes; take and validate a backup.
 2. Pull or check out the reviewed immutable release tag.
-3. Run `make release-config`, build images, then run `alembic upgrade head` from the new API image.
-4. Run `make release` and verify health, metrics, OAuth callback, sync, retrieval, and degraded
+3. Run `make release-config`, then `make release`; the one-shot migration must succeed before the
+   API and worker are started.
+4. Verify readiness, liveness, metrics, OAuth callback, sync, retrieval, and degraded
    provider reporting.
 5. Keep the previous images and backup until the verification window closes.
 
