@@ -95,6 +95,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      target: development
     command: ["npm", "run", "dev", "--workspace", "@group-brain/web"]
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
