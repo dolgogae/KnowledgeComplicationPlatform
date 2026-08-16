@@ -15,7 +15,7 @@ from app.access.records import (
     UserRecord,
     VersionRecord,
 )
-from app.access.repository import InMemoryAccessRepository
+from app.access.repository import AccessRepository
 from app.db.enums import CompileState, GrantState, MembershipRole, MembershipState
 from app.schemas.group import ContributionRequest, GroupCreate, MembershipRequest
 
@@ -35,7 +35,7 @@ class GovernanceObserver(Protocol):
 class GovernanceService:
     def __init__(
         self,
-        repository: InMemoryAccessRepository,
+        repository: AccessRepository,
         observer: GovernanceObserver | None = None,
     ) -> None:
         self.repository = repository

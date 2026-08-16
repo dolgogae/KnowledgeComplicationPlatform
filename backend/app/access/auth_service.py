@@ -17,7 +17,7 @@ from app.access.records import (
     UserRecord,
     VaultRecord,
 )
-from app.access.repository import InMemoryAccessRepository
+from app.access.repository import AccessRepository
 from app.config import Settings
 
 DEMO_PERSONAS = {
@@ -45,7 +45,7 @@ def safe_return_to(return_to: str) -> str:
 class AuthService:
     def __init__(
         self,
-        repository: InMemoryAccessRepository,
+        repository: AccessRepository,
         settings: Settings,
         github: GithubOAuthClient | None = None,
         demo_persona_hook: Callable[[], Awaitable[None]] | None = None,
