@@ -61,7 +61,7 @@ def test_demo_seed_is_gated_and_default_vault_sync_uses_shared_runtime(tmp_path:
     with TestClient(production) as client:
         blocked = client.post("/v1/demo/seed")
     assert blocked.status_code == 403
-    assert production.state.access_repository.users == {}
+    assert production.state.access_repository is None
     assert production.state.demo_runtime is None
     assert production.state.vault_sync_service is None
 
