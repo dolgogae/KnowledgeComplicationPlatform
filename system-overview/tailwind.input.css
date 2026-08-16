@@ -1,0 +1,14 @@
+@import "tailwindcss" source(".");
+
+@theme {
+  --color-ink: #11130f;
+  --color-ivory: #f1eddf;
+  --color-paper: #faf7ec;
+  --color-cyan: #50d8e8;
+  --color-orange: #ff794d;
+  --color-citron: #d9ff43;
+  --color-moss: #6b7963;
+  --font-sans: "IBM Plex Sans KR", "Apple SD Gothic Neo", sans-serif;
+  --font-display: "Black Han Sans", "IBM Plex Sans KR", sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+}
