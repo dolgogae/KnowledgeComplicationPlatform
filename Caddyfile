@@ -1,7 +1,7 @@
 {$APP_ADDRESS:localhost} {
 	encode zstd gzip
 
-	@backend path /v1/* /healthz /metrics /docs /docs/* /openapi.json
+	@backend path /v1/* /healthz /readyz /metrics /docs /docs/* /openapi.json
 	reverse_proxy @backend api:8000 {
 		header_up X-Request-ID {http.request.uuid}
 	}

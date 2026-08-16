@@ -28,10 +28,10 @@ services:
       KCP_OBJECT_STORE_PATH: /var/lib/group-brain/objects
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=2)"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -41,6 +41,32 @@ services:
       - ./backend/app:/srv/group-brain/app
       - ./backend/migrations:/srv/group-brain/migrations
       - object-store:/var/lib/group-brain/objects
+
+  migrate:
+    build:
+      context: ./backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    read_only: true
+    user: groupbrain
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    environment:
+      KCP_ENVIRONMENT: ${KCP_ENVIRONMENT:-development}
+      KCP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-group_brain}:${POSTGRES_PASSWORD:-group_brain_dev}@db:5432/${POSTGRES_DB:-group_brain}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: "0.25"
+    pids_limit: 64
+    volumes:
+      - ./backend/app:/srv/group-brain/app:ro
+      - ./backend/migrations:/srv/group-brain/migrations:ro
 
   worker:
     build:
@@ -53,8 +79,14 @@ services:
       KCP_DEMO_MODE: ${KCP_DEMO_MODE:-true}
       KCP_OBJECT_STORE_PATH: /var/lib/group-brain/objects
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.db.readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
     volumes:
       - ./backend/app:/srv/group-brain/app
       - object-store:/var/lib/group-brain/objects
