@@ -5,8 +5,8 @@ import { FormEvent, useCallback, useState } from "react";
 import { CitationDrawer } from "./citation-drawer";
 import { KnowledgeMap } from "./knowledge-map";
 import { Alert, ArrowRight, Check, Clock, Search, Spark } from "./icons";
-import { demoApi } from "@/lib/demo-api";
 import { findCitation, formatCount } from "@/lib/knowledge";
+import { runtimeApi } from "@/lib/runtime-api";
 import type { Citation, GroupDetail, QueryResult } from "@/lib/types";
 
 export function GroupExplorer({ group }: { group: GroupDetail }) {
@@ -14,11 +14,19 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
   const [question, setQuestion] = useState(group.sampleQuery.question);
   const [result, setResult] = useState<QueryResult>(group.sampleQuery);
   const [querying, setQuerying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [membershipState, setMembershipState] = useState<"idle" | "busy" | "PENDING">("idle");
 
   const closeCitation = useCallback(() => setCitation(null), []);
-  const openCitation = (id: string) => {
-    const match = findCitation(result.citations, id);
-    if (match) setCitation(match);
+  const openCitation = async (id: string) => {
+    const known = findCitation(result.citations, id) ?? group.citations.find((item) => item.id === id || item.evidenceId === id);
+    if (known) setCitation(known);
+    const evidenceId = known?.evidenceId ?? id;
+    try {
+      setCitation(await runtimeApi.getEvidence(group.slug, evidenceId, result.versionId, known?.id ?? id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "근거 snippet을 불러오지 못했습니다.");
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -26,10 +34,28 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
     const clean = question.trim();
     if (!clean || querying) return;
     setQuerying(true);
+    setError(null);
     try {
-      setResult(await demoApi.queryGroup(group.slug, clean));
+      setResult(await runtimeApi.queryGroup(group.slug, clean, result.versionId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "질문에 대한 근거를 찾지 못했습니다.");
     } finally {
       setQuerying(false);
+    }
+  };
+
+  const conflict = result.conflicts[0] ?? group.conflictPreview;
+
+  const requestMembership = async () => {
+    if (membershipState !== "idle") return;
+    setMembershipState("busy");
+    setError(null);
+    try {
+      const membership = await runtimeApi.requestMembership(group.slug);
+      setMembershipState(membership.state === "PENDING" ? "PENDING" : "idle");
+    } catch (reason) {
+      setMembershipState("idle");
+      setError(reason instanceof Error ? reason.message : "가입 신청을 만들지 못했습니다.");
     }
   };
 
@@ -44,12 +70,15 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
           </div>
           <p>{group.description}</p>
           <div className="topic-row">{group.topics.map((topic) => <span key={topic}>{topic}</span>)}</div>
+          <button className="group-join-action" onClick={() => void requestMembership()} disabled={membershipState !== "idle"}>
+            {membershipState === "busy" ? "가입 신청 중…" : membershipState === "PENDING" ? "가입 승인 대기" : "이 Group에 가입 신청"}
+          </button>
         </div>
         <div className="version-plate">
           <span className="plate-label mono">PINNED LIVE VERSION</span>
           <strong>{group.version}</strong>
           <dl>
-            <div><dt>versionId</dt><dd>gbv_01J5AB6Y9R</dd></div>
+            <div><dt>versionId</dt><dd>{group.sampleQuery.versionId}</dd></div>
             <div><dt>policy epoch</dt><dd>{group.policyEpoch}</dd></div>
             <div><dt>compiled</dt><dd>{group.updatedAt}</dd></div>
           </dl>
@@ -114,27 +143,24 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
 
       <section id="conflicts" className="conflict-section">
         <header className="section-header compact inverse">
-          <div><p className="section-label">03 / CONFLICT SET CS-004</p><h2>모순을 지우지 않고 나란히 둡니다</h2></div>
+          <div><p className="section-label">03 / CONFLICT SET {conflict?.id ?? "NONE"}</p><h2>모순을 지우지 않고 나란히 둡니다</h2></div>
           <p>같은 subject와 predicate에 대해 호환되지 않는 object를 감지했습니다.</p>
         </header>
-        <div className="conflict-axis"><span>Java runtime</span><i>≠</i><span>recommended version</span></div>
-        <div className="conflict-split">
-          <article>
-            <div className="argument-mark">A</div>
-            <p className="claim-type mono">CURRENT OPERATIONS · CONFIDENCE 0.84</p>
-            <h3>운영 표준은<br /><em>Java 17 LTS</em>다.</h3>
-            <p>기존 운영 클러스터와 APM 호환성 매트릭스가 지지합니다.</p>
-            <button className="evidence-button" onClick={() => openCitation("C-01")}><span>[C-01]</span> Alice runbook · L42–L47 <ArrowRight /></button>
-          </article>
-          <article>
-            <div className="argument-mark">B</div>
-            <p className="claim-type mono">NEW TEMPLATE · CONFIDENCE 0.68</p>
-            <h3>신규 기본값은<br /><em>Java 21</em>이다.</h3>
-            <p>신규 서비스 템플릿에는 더 최신인 별도 기준이 제안됐습니다.</p>
-            <button className="evidence-button" onClick={() => openCitation("C-02")}><span>[C-02]</span> Bob standard · L18–L23 <ArrowRight /></button>
-          </article>
-        </div>
-        <div className="conflict-verdict"><Alert /><p><strong>해석 경계</strong> “운영 중인 서비스”와 “신규 서비스”는 적용 범위가 다릅니다. Group Brain은 하나를 폐기하지 않고 질문의 범위에 따라 양쪽 근거를 함께 제시합니다.</p></div>
+        {conflict ? <>
+          <div className="conflict-axis"><span>{conflict.subject}</span><i>≠</i><span>{conflict.predicate}</span></div>
+          <div className="conflict-split">
+            {conflict.claims.slice(0, 2).map((claim, index) => (
+              <article key={claim.id}>
+                <div className="argument-mark">{index === 0 ? "A" : "B"}</div>
+                <p className="claim-type mono">PRESERVED CLAIM · CONFIDENCE {claim.confidence.toFixed(2)}</p>
+                <h3>{claim.statement}</h3>
+                <p>동일한 subject와 predicate에 연결된 독립 근거를 함께 보존합니다.</p>
+                {claim.evidenceIds[0] && <button className="evidence-button" onClick={() => void openCitation(claim.evidenceIds[0])}><span>[E-{index + 1}]</span> 정확한 evidence snippet 보기 <ArrowRight /></button>}
+              </article>
+            ))}
+          </div>
+          <div className="conflict-verdict"><Alert /><p><strong>해석 경계</strong> Group Brain은 한쪽 주장을 숨기지 않습니다. 질문 범위에 따라 상충하는 근거를 함께 제시합니다.</p></div>
+        </> : <div className="conflict-empty"><Check /><p>현재 explorer version에서 보존 중인 conflict set이 없습니다.</p></div>}
       </section>
 
       <section id="ask" className="qa-section">
@@ -147,6 +173,7 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
           <input id="group-question" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="예: 운영 환경의 Java 버전 기준은?" />
           <button className="button button-citron" type="submit" disabled={querying}>{querying ? "근거를 탐색하는 중…" : <><Search /> 근거에서 답 찾기</>}</button>
         </form>
+        {error && <div className="query-error" role="alert"><Alert /><p><b>요청을 완료하지 못했습니다.</b>{error}</p></div>}
         <div className="qa-meta-rail" aria-label="답변 메타데이터">
           <div><span>CONFIDENCE</span><strong>{Math.round(result.confidence * 100)}%</strong></div>
           <div><span>FRESHNESS</span><strong>{result.freshness}</strong></div>
@@ -157,11 +184,12 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
           <div className="answer-margin"><Spark /><span className="mono">SYNTHESIS<br />{group.version}</span></div>
           <div className="answer-content">
             <p className="answer-question">Q. {result.question}</p>
+            {!result.answer.length && <div className="answer-empty"><p>질문을 보내면 이 version에 고정된 cited answer가 여기에 표시됩니다.</p></div>}
             {result.answer.map((paragraph) => (
               <div className={`answer-paragraph${paragraph.tone === "conflict" ? " answer-conflict" : ""}`} key={paragraph.id}>
                 <p>{paragraph.text}</p>
                 <div className="inline-citations" aria-label="문단 근거">
-                  {paragraph.citationIds.map((id) => <button key={id} onClick={() => openCitation(id)} aria-label={`${id} 근거 보기`}>[{id}]</button>)}
+                  {paragraph.citationIds.map((id) => <button key={id} onClick={() => void openCitation(id)} aria-label={`${id} 근거 보기`}>[{id}]</button>)}
                 </div>
               </div>
             ))}
@@ -176,7 +204,7 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
           <header><h3>이 답에 사용된 근거</h3><span>{result.citations.length} evidence snippets</span></header>
           <div>
             {result.citations.map((item) => (
-              <button key={item.id} onClick={() => setCitation(item)}>
+              <button key={item.id} onClick={() => void openCitation(item.id)}>
                 <span className="citation-number">{item.id}</span>
                 <span><b>{item.heading}</b><small>{item.vaultAlias} / {item.lines}</small></span>
                 <ArrowRight />
@@ -189,7 +217,7 @@ export function GroupExplorer({ group }: { group: GroupDetail }) {
       <section className="group-stat-footer">
         <div><span>CLAIMS</span><strong>{formatCount(group.claims)}</strong></div>
         <div><span>EVIDENCE</span><strong>{formatCount(group.evidence)}</strong></div>
-        <div><span>CONTRIBUTORS</span><strong>{group.members}</strong></div>
+        <div><span>CONTRIBUTORS</span><strong>{formatCount(group.members)}</strong></div>
         <p className="mono">COMPILED WITH PROMPT v3.2 / CHUNKER v2.1 / SCORING v1.4</p>
       </section>
       <CitationDrawer citation={citation} onClose={closeCitation} />

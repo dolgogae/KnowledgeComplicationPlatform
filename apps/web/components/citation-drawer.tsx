@@ -45,10 +45,11 @@ export function CitationDrawer({ citation, onClose }: { citation: Citation | nul
           <div><dt>Lines</dt><dd>{citation.lines}</dd></div>
           <div><dt>Revision at</dt><dd>{citation.revisionAt}</dd></div>
           <div><dt>Revision ID</dt><dd>{citation.revision}</dd></div>
-          <div><dt>SHA-256</dt><dd>{citation.sha256}</dd></div>
+          {citation.chunkId && <div><dt>Chunk ID</dt><dd>{citation.chunkId}</dd></div>}
+          {citation.sha256 && <div><dt>SHA-256</dt><dd>{citation.sha256}</dd></div>}
         </dl>
         <div className="privacy-note"><Lock size={16} /><p>공개 승인을 받은 snippet만 표시합니다. 전체 Personal Brain note에는 접근할 수 없습니다.</p></div>
-        <button className="button button-outline drawer-action" type="button"><ExternalLink /> Evidence record 열기</button>
+        <div className="button button-outline drawer-action" aria-label="Evidence record is displayed in this panel"><ExternalLink /> Evidence record · {citation.evidenceId}</div>
       </aside>
     </div>
   );

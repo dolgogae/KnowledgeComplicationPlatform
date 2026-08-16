@@ -1,12 +1,24 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
 import { GroupCard } from "@/components/group-card";
 import { ArrowRight, Nodes, Search, Shield } from "@/components/icons";
-import { groupDirectory } from "@/lib/demo-data";
-import { sortGroups } from "@/lib/knowledge";
+import { runtimeApi } from "@/lib/runtime-api";
+import type { GroupSummary } from "@/lib/types";
 
 export default function HomePage() {
-  const groups = sortGroups(groupDirectory);
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    runtimeApi.listGroups()
+      .then((items) => { if (active) setGroups(items); })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Group 목록을 불러오지 못했습니다."); });
+    return () => { active = false; };
+  }, []);
 
   return (
     <main id="main-content">
@@ -48,12 +60,14 @@ export default function HomePage() {
       <section className="directory-section" aria-labelledby="directory-title">
         <header className="section-header">
           <div>
-            <p className="section-label">LIVE COLLECTION / 03</p>
+          <p className="section-label">LIVE COLLECTION / {String(groups.length).padStart(2, "0")}</p>
             <h2 id="directory-title">열려 있는 Group Brain</h2>
           </div>
           <p>검색 가능한 공개 지식은 모두 승인된 Vault revision과 immutable version에 고정됩니다.</p>
         </header>
-        <div className="group-list">
+        <div className="group-list" aria-live="polite" aria-busy={!groups.length && !error}>
+          {!groups.length && !error && <div className="api-state"><span className="state-pulse" /><h3>공개 지도를 불러오는 중</h3><p>승인된 live version을 확인하고 있습니다.</p></div>}
+          {error && <div className="api-state api-state-error" role="alert"><h3>지식 지도에 연결하지 못했습니다</h3><p>{error}</p><button className="button button-outline" onClick={() => window.location.reload()}>다시 시도</button></div>}
           {groups.map((group, index) => <GroupCard key={group.slug} group={group} index={index} />)}
         </div>
       </section>
