@@ -31,7 +31,9 @@ def generate_markdown_vault(
     for index in range(file_count):
         path = f"notes/note-{index:04d}.md"
         target_size = base_size + (1 if index < remainder else 0)
-        prefix = f"# Generated note {index:04d}\n\n".encode()
+        prefix = (
+            f"# Generated note {index:04d}\n\nService {index:04d} requires Java 17.\n\n"
+        ).encode()
         content = prefix + b"x" * (target_size - len(prefix))
         destination = root / path
         destination.parent.mkdir(parents=True, exist_ok=True)

@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import resource
 import stat
+import sys
 import time
+import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from app.compiler.domain import CompileInput, GrantSnapshot, VaultMarkdownFile
+from app.compiler.pipeline import KnowledgeCompiler
+from app.compiler.validation import validate_artifact
 from app.e2e.scenario import (
     MCP_ENGINES,
     ScenarioReport,
@@ -84,6 +91,56 @@ def test_generate_500_markdown_25_mib_without_repository_fixture(
     assert max(item.size for item in workload.files) < MAX_FILE_BYTES
     assert len({item.sha256 for item in workload.files}) == 500
     assert elapsed < 15
+
+
+def test_compile_500_markdown_25_mib_through_canonical_pipeline(tmp_path: Path) -> None:
+    workload = generate_markdown_vault(tmp_path / "compiled-workload")
+    namespace = uuid.UUID("e38d7e72-5803-4535-82e7-25c63e39fb80")
+    compiler = KnowledgeCompiler()
+    files = tuple(
+        VaultMarkdownFile(
+            uuid.uuid5(namespace, item.path),
+            item.path,
+            (workload.root / item.path).read_text(encoding="utf-8"),
+            item.sha256,
+        )
+        for item in workload.files
+    )
+    source = CompileInput(
+        group_id=uuid.uuid5(namespace, "group"),
+        policy_epoch=1,
+        compiled_at=datetime(2026, 8, 16, tzinfo=UTC),
+        grants=(
+            GrantSnapshot(
+                grant_id=uuid.uuid5(namespace, "grant"),
+                vault_source_id=uuid.uuid5(namespace, "vault"),
+                vault_alias="500-note workload",
+                state="ACTIVE",
+                revision_id=uuid.uuid5(namespace, "revision"),
+                revision_at=datetime(2026, 8, 16, tzinfo=UTC),
+                files=files,
+                reliability=0.9,
+            ),
+        ),
+        model_ids=compiler.model_ids,
+    )
+
+    started = time.perf_counter()
+    artifact = compiler.compile(uuid.uuid5(namespace, "version"), source)
+    elapsed = time.perf_counter() - started
+    max_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    max_rss_bytes = max_rss if sys.platform == "darwin" else max_rss * 1_024
+
+    validate_artifact(artifact, source)
+    assert len(artifact.documents) == 500
+    assert len(artifact.chunks) >= 500
+    assert len(artifact.entities) == 500
+    assert len(artifact.claims) == 500
+    assert len(artifact.evidence) == 500
+    assert len(artifact.graph_edges) == 2_000
+    assert artifact.health.provenance_completeness == 1
+    assert max_rss_bytes < 8 * 1_024**3
+    assert elapsed < 300
 
 
 def test_release_backup_restore_is_feature_detected_and_dry_run_only(
