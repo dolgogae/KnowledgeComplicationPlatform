@@ -64,6 +64,7 @@ def create_app(
     configured = settings or get_settings()
     configure_json_logging(configured.log_level)
     repo = repository or InMemoryAccessRepository()
+    use_sql_access = configured.environment == "production" and repository is None
     github_client = github
     if github_client is None and configured.github_client_id and configured.github_client_secret:
         github_client = HttpGithubOAuthClient(
@@ -114,15 +115,22 @@ def create_app(
         selected_vault_service = VaultSyncService(InMemoryVaultRepository(), selected_store)
 
     application.state.settings = configured
-    application.state.access_repository = repo
+    application.state.access_repository = None if use_sql_access else repo
     application.state.demo_runtime = runtime
-    application.state.auth_service = AuthService(
-        repo,
-        configured,
-        github_client,
-        demo_persona_hook=None if runtime is None else runtime.sync_demo_personas,
+    application.state.github_client = github_client
+    application.state.auth_service = (
+        None
+        if use_sql_access
+        else AuthService(
+            repo,
+            configured,
+            github_client,
+            demo_persona_hook=None if runtime is None else runtime.sync_demo_personas,
+        )
     )
-    application.state.governance_service = GovernanceService(repo, runtime)
+    application.state.governance_service = (
+        None if use_sql_access else GovernanceService(repo, runtime)
+    )
     application.state.retrieval_service = (
         selected_retrieval_service or create_default_retrieval_service(configured)
     )
