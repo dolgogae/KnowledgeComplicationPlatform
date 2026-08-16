@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol, TypeVar
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.records import (
@@ -25,6 +25,7 @@ from app.access.records import (
     VersionRecord,
 )
 from app.access.repository import AccessRepositoryQueries
+from app.db.enums import CompileState
 from app.db.models import (
     AuditEvent,
     CompileJob,
@@ -65,7 +66,7 @@ class AccessStore(Protocol):
         self,
         snapshot: AccessSnapshot,
         *,
-        loaded_oauth_states: frozenset[bytes],
+        baseline: AccessSnapshot,
     ) -> None: ...
 
 
@@ -85,12 +86,11 @@ class SqlAlchemyAccessRepository(AccessRepositoryQueries):
         async with self.store.transaction():
             loaded = await self.store.load()
             self._install(copy.deepcopy(loaded))
-            loaded_oauth_states = frozenset(loaded.oauth_states)
             try:
                 yield self
                 await self.store.save(
                     self._snapshot(),
-                    loaded_oauth_states=loaded_oauth_states,
+                    baseline=loaded,
                 )
             except Exception:
                 self._install(AccessSnapshot())
@@ -183,23 +183,61 @@ class SqlAlchemyAccessStore:
         self,
         snapshot: AccessSnapshot,
         *,
-        loaded_oauth_states: frozenset[bytes],
+        baseline: AccessSnapshot,
     ) -> None:
         await self._save_users(snapshot)
         await self.session.flush()
-        await self._save_auth(snapshot, loaded_oauth_states)
-        await self._save_vaults(snapshot)
-        await self._save_groups(snapshot)
+        await self._save_auth(snapshot, frozenset(baseline.oauth_states))
+        await self._save_vaults(snapshot, baseline)
+        dirty_group_ids = self._dirty_group_ids(snapshot, baseline)
+        await self._lock_groups(dirty_group_ids)
+        await self._save_groups(snapshot, baseline)
         await self.session.flush()
         await self._save_memberships(snapshot)
         await self.session.flush()
         await self._save_grants(snapshot)
-        await self._save_versions(snapshot)
+        await self._supersede_stale_inflight(snapshot, baseline)
+        await self._save_versions(snapshot, baseline)
         await self.session.flush()
-        await self._save_group_live_pointers(snapshot)
-        await self._save_jobs(snapshot)
+        await self._save_jobs(snapshot, baseline)
         await self._save_audits(snapshot)
         await self.session.flush()
+
+    @staticmethod
+    def _dirty_group_ids(
+        snapshot: AccessSnapshot,
+        baseline: AccessSnapshot,
+    ) -> tuple[uuid.UUID, ...]:
+        dirty = {
+            group_id
+            for group_id, item in snapshot.groups.items()
+            if baseline.groups.get(group_id) != item
+        }
+        dirty.update(
+            item.group_id
+            for version_id, item in snapshot.versions.items()
+            if baseline.versions.get(version_id) != item
+        )
+        dirty.update(
+            item.group_id
+            for job_id, item in snapshot.compile_jobs.items()
+            if baseline.compile_jobs.get(job_id) != item
+        )
+        return tuple(sorted(dirty, key=str))
+
+    async def _lock_groups(self, group_ids: tuple[uuid.UUID, ...]) -> None:
+        for group_id in group_ids:
+            # The compiler holds the session-scoped variant of this exact key
+            # for the full compile lifetime. Policy writes wait for it, then
+            # take the activation row lock before changing epoch/state.
+            key = int.from_bytes(group_id.bytes[:8], "big", signed=True)
+            await self.session.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                {"lock_key": key},
+            )
+            await self.session.execute(
+                select(GroupBrain.id).where(GroupBrain.id == group_id).with_for_update()
+            )
 
     async def _save_users(self, snapshot: AccessSnapshot) -> None:
         for item in snapshot.users.values():
@@ -270,12 +308,23 @@ class SqlAlchemyAccessStore:
             oauth_model.return_to = oauth_item.return_to
             oauth_model.expires_at = oauth_item.expires_at
 
-    async def _save_vaults(self, snapshot: AccessSnapshot) -> None:
+    async def _save_vaults(
+        self,
+        snapshot: AccessSnapshot,
+        baseline: AccessSnapshot,
+    ) -> None:
+        dirty_vaults = {
+            vault_id: item
+            for vault_id, item in snapshot.vaults.items()
+            if baseline.vaults.get(vault_id) != item
+        }
+        if not dirty_vaults:
+            return
         brains = {
             item.owner_id: item
             for item in (await self.session.scalars(select(PersonalBrain))).all()
         }
-        for item in snapshot.vaults.values():
+        for item in dirty_vaults.values():
             brain = brains.get(item.owner_id)
             if brain is None:
                 brain = PersonalBrain(id=uuid.uuid4(), owner_id=item.owner_id)
@@ -292,30 +341,192 @@ class SqlAlchemyAccessStore:
             )
             model.personal_brain_id = brain.id
             model.alias = item.alias
-            model.head_revision_id = item.head_revision_id
+            # Vault sync exclusively owns HEAD for an existing VaultSource.
+            # New access-created Vaults have no server revision yet.
+            if item.id not in baseline.vaults:
+                model.head_revision_id = None
 
-    async def _save_groups(self, snapshot: AccessSnapshot) -> None:
-        for item in snapshot.groups.values():
-            model = await self._get_or_create(
-                GroupBrain,
-                item.id,
-                id=item.id,
-                slug=item.slug,
-                name=item.name,
-                description=item.description,
-                owner_id=item.owner_id,
-                policy_epoch=item.policy_epoch,
-                is_public=item.is_public,
-                live_version_id=None,
-                created_at=item.created_at,
+    async def _save_groups(
+        self,
+        snapshot: AccessSnapshot,
+        baseline: AccessSnapshot,
+    ) -> None:
+        for item_id, item in snapshot.groups.items():
+            previous = baseline.groups.get(item_id)
+            if previous == item:
+                continue
+            if previous is None:
+                self.session.add(
+                    GroupBrain(
+                        id=item.id,
+                        slug=item.slug,
+                        name=item.name,
+                        description=item.description,
+                        owner_id=item.owner_id,
+                        policy_epoch=item.policy_epoch,
+                        is_public=item.is_public,
+                        live_version_id=None,
+                        created_at=item.created_at,
+                    )
+                )
+                continue
+            values: dict[str, object] = {}
+            for attribute in ("slug", "name", "description", "owner_id", "is_public"):
+                value = getattr(item, attribute)
+                if value != getattr(previous, attribute):
+                    values[attribute] = value
+            statement = update(GroupBrain).where(GroupBrain.id == item.id)
+            if item.policy_epoch != previous.policy_epoch:
+                statement = statement.where(GroupBrain.policy_epoch == previous.policy_epoch)
+                values["policy_epoch"] = item.policy_epoch
+            if values:
+                await self.session.execute(statement.values(**values))
+
+    async def _supersede_stale_inflight(
+        self,
+        snapshot: AccessSnapshot,
+        baseline: AccessSnapshot,
+    ) -> None:
+        for group_id, item in snapshot.groups.items():
+            previous = baseline.groups.get(group_id)
+            if previous is None or previous.policy_epoch == item.policy_epoch:
+                continue
+            stale_versions = select(GroupBrainVersion.id).where(
+                GroupBrainVersion.group_brain_id == group_id,
+                GroupBrainVersion.policy_epoch != item.policy_epoch,
+                GroupBrainVersion.state.in_(
+                    (CompileState.BUILDING, CompileState.VALIDATING)
+                ),
             )
-            model.slug = item.slug
-            model.name = item.name
-            model.description = item.description
-            model.owner_id = item.owner_id
-            model.policy_epoch = item.policy_epoch
-            model.is_public = item.is_public
+            await self.session.execute(
+                update(CompileJob)
+                .where(
+                    CompileJob.group_brain_id == group_id,
+                    CompileJob.group_version_id.in_(stale_versions),
+                    CompileJob.state.in_(
+                        (
+                            CompileState.QUEUED,
+                            CompileState.BUILDING,
+                            CompileState.VALIDATING,
+                        )
+                    ),
+                )
+                .values(state=CompileState.SUPERSEDED)
+            )
+            await self.session.execute(
+                update(GroupBrainVersion)
+                .where(GroupBrainVersion.id.in_(stale_versions))
+                .values(state=CompileState.SUPERSEDED)
+            )
 
+    async def _save_versions(
+        self,
+        snapshot: AccessSnapshot,
+        baseline: AccessSnapshot,
+    ) -> None:
+        for item_id, item in snapshot.versions.items():
+            previous = baseline.versions.get(item_id)
+            if previous == item:
+                continue
+            if previous is None:
+                self.session.add(
+                    GroupBrainVersion(
+                        id=item.id,
+                        group_brain_id=item.group_id,
+                        sequence=item.sequence,
+                        state=item.state,
+                        policy_epoch=item.policy_epoch,
+                        input_checksum=item.input_checksum,
+                        model_ids=dict(item.model_ids),
+                        prompt_version=item.prompt_version,
+                        chunker_version=item.chunker_version,
+                        scoring_version=item.scoring_version,
+                        degraded_engines=[],
+                        created_at=item.created_at,
+                    )
+                )
+                continue
+            if previous.state is CompileState.QUEUED and item.state is CompileState.QUEUED:
+                await self.session.execute(
+                    update(GroupBrainVersion)
+                    .where(
+                        GroupBrainVersion.id == item.id,
+                        GroupBrainVersion.state == CompileState.QUEUED,
+                        GroupBrainVersion.policy_epoch == previous.policy_epoch,
+                    )
+                    .values(
+                        policy_epoch=item.policy_epoch,
+                        input_checksum=item.input_checksum,
+                        model_ids=dict(item.model_ids),
+                        prompt_version=item.prompt_version,
+                        chunker_version=item.chunker_version,
+                        scoring_version=item.scoring_version,
+                    )
+                )
+            elif (
+                previous.state in {CompileState.BUILDING, CompileState.VALIDATING}
+                and item.state is CompileState.SUPERSEDED
+            ):
+                await self.session.execute(
+                    update(GroupBrainVersion)
+                    .where(
+                        GroupBrainVersion.id == item.id,
+                        GroupBrainVersion.state == previous.state,
+                        GroupBrainVersion.policy_epoch == previous.policy_epoch,
+                    )
+                    .values(state=CompileState.SUPERSEDED)
+                )
+
+    async def _save_jobs(
+        self,
+        snapshot: AccessSnapshot,
+        baseline: AccessSnapshot,
+    ) -> None:
+        for item_id, item in snapshot.compile_jobs.items():
+            previous = baseline.compile_jobs.get(item_id)
+            if previous == item:
+                continue
+            if previous is None:
+                self.session.add(
+                    CompileJob(
+                        id=item.id,
+                        group_brain_id=item.group_id,
+                        group_version_id=item.version_id,
+                        state=item.state,
+                        attempt=item.attempt,
+                        available_at=item.available_at,
+                        deduplication_key=item.deduplication_key,
+                        created_at=item.created_at,
+                    )
+                )
+                continue
+            if previous.state is CompileState.QUEUED and item.state is CompileState.QUEUED:
+                await self.session.execute(
+                    update(CompileJob)
+                    .where(
+                        CompileJob.id == item.id,
+                        CompileJob.state == CompileState.QUEUED,
+                        CompileJob.attempt == previous.attempt,
+                    )
+                    .values(
+                        available_at=item.available_at,
+                        deduplication_key=item.deduplication_key,
+                    )
+                )
+            elif (
+                previous.state
+                in {CompileState.QUEUED, CompileState.BUILDING, CompileState.VALIDATING}
+                and item.state is CompileState.SUPERSEDED
+            ):
+                await self.session.execute(
+                    update(CompileJob)
+                    .where(
+                        CompileJob.id == item.id,
+                        CompileJob.state == previous.state,
+                        CompileJob.attempt == previous.attempt,
+                    )
+                    .values(state=CompileState.SUPERSEDED)
+                )
     async def _save_memberships(self, snapshot: AccessSnapshot) -> None:
         for item in snapshot.memberships.values():
             model = await self._get_or_create(
@@ -360,65 +571,6 @@ class SqlAlchemyAccessStore:
             model.policy_epoch = item.policy_epoch
             model.decided_by_id = item.decided_by_id
             model.decided_at = item.decided_at
-
-    async def _save_versions(self, snapshot: AccessSnapshot) -> None:
-        for item in snapshot.versions.values():
-            model = await self._get_or_create(
-                GroupBrainVersion,
-                item.id,
-                id=item.id,
-                group_brain_id=item.group_id,
-                sequence=item.sequence,
-                state=item.state,
-                policy_epoch=item.policy_epoch,
-                input_checksum=item.input_checksum,
-                model_ids=item.model_ids,
-                prompt_version=item.prompt_version,
-                chunker_version=item.chunker_version,
-                scoring_version=item.scoring_version,
-                created_at=item.created_at,
-            )
-            model.group_brain_id = item.group_id
-            model.sequence = item.sequence
-            model.state = item.state
-            model.policy_epoch = item.policy_epoch
-            model.input_checksum = item.input_checksum
-            model.model_ids = dict(item.model_ids)
-            model.prompt_version = item.prompt_version
-            model.chunker_version = item.chunker_version
-            model.scoring_version = item.scoring_version
-            model.health_score = item.health_score
-            model.knowledge_dna = item.knowledge_dna
-            model.degraded_engines = list(item.degraded_engines)
-            model.ready_at = item.ready_at
-
-    async def _save_group_live_pointers(self, snapshot: AccessSnapshot) -> None:
-        for item in snapshot.groups.values():
-            model = await self.session.get(GroupBrain, item.id)
-            if model is None:
-                raise RuntimeError("group disappeared while saving access snapshot")
-            model.live_version_id = item.live_version_id
-
-    async def _save_jobs(self, snapshot: AccessSnapshot) -> None:
-        for item in snapshot.compile_jobs.values():
-            model = await self._get_or_create(
-                CompileJob,
-                item.id,
-                id=item.id,
-                group_brain_id=item.group_id,
-                group_version_id=item.version_id,
-                state=item.state,
-                attempt=item.attempt,
-                available_at=item.available_at,
-                deduplication_key=item.deduplication_key,
-                created_at=item.created_at,
-            )
-            model.group_brain_id = item.group_id
-            model.group_version_id = item.version_id
-            model.state = item.state
-            model.attempt = item.attempt
-            model.available_at = item.available_at
-            model.deduplication_key = item.deduplication_key
 
     async def _save_audits(self, snapshot: AccessSnapshot) -> None:
         for item in snapshot.audit_events:

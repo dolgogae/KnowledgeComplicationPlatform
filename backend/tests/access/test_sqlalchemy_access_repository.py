@@ -35,7 +35,14 @@ from app.access.sqlalchemy_repository import (
 )
 from app.config import Settings
 from app.db.enums import CompileState, GrantState, MembershipRole, MembershipState
-from app.db.models import GroupBrain, OAuthState, PersonalBrain, User, VaultSource
+from app.db.models import (
+    GroupBrain,
+    GroupBrainVersion,
+    OAuthState,
+    PersonalBrain,
+    User,
+    VaultSource,
+)
 from app.main import create_app
 from app.schemas.group import GroupCreate
 from app.vault_sync.object_store import ContentAddressedObjectStore
@@ -62,9 +69,9 @@ class FakeStore:
         self,
         snapshot: AccessSnapshot,
         *,
-        loaded_oauth_states: frozenset[bytes],
+        baseline: AccessSnapshot,
     ) -> None:
-        del loaded_oauth_states
+        del baseline
         if self.fail_save:
             raise RuntimeError("database write failed")
         self.snapshot = copy.deepcopy(snapshot)
@@ -229,6 +236,7 @@ async def test_vault_owner_mapping_is_loaded_through_personal_brain_join() -> No
 class SaveSession:
     def __init__(self) -> None:
         self.rows: dict[tuple[type[object], object], object] = {}
+        self.executed: list[tuple[Any, dict[str, object] | None]] = []
 
     async def get(self, model_type: type[Any], identity: object) -> Any | None:
         return self.rows.get((model_type, identity))
@@ -248,6 +256,14 @@ class SaveSession:
         entity = statement.column_descriptions[0]["entity"]
         return Rows([value for (model_type, _), value in self.rows.items() if model_type is entity])
 
+    async def execute(
+        self,
+        statement: Any,
+        parameters: dict[str, object] | None = None,
+    ) -> Rows:
+        self.executed.append((statement, parameters))
+        return Rows([])
+
 
 @pytest.mark.asyncio
 async def test_sql_store_maps_snapshot_to_orm_rows() -> None:
@@ -262,7 +278,7 @@ async def test_sql_store_maps_snapshot_to_orm_rows() -> None:
     )
     fake = SaveSession()
     store = SqlAlchemyAccessStore(cast(AsyncSession, fake))
-    await store.save(snapshot, loaded_oauth_states=frozenset())
+    await store.save(snapshot, baseline=AccessSnapshot())
 
     assert isinstance(fake.rows[(User, u(1))], User)
     assert isinstance(fake.rows[(OAuthState, b"o" * 32)], OAuthState)
@@ -270,6 +286,108 @@ async def test_sql_store_maps_snapshot_to_orm_rows() -> None:
     vault = cast(VaultSource, fake.rows[(VaultSource, u(4))])
     assert vault.personal_brain_id == brain.id
     assert isinstance(fake.rows[(GroupBrain, u(5))], GroupBrain)
+
+
+@pytest.mark.asyncio
+async def test_unrelated_auth_save_preserves_worker_owned_live_version_head_and_state() -> None:
+    now = datetime.now(UTC)
+    baseline = AccessSnapshot(
+        vaults={u(4): VaultRecord(u(4), u(1), "Alice Vault", now, u(40))},
+        groups={u(5): GroupRecord(u(5), "on-prem", "On-Prem", "Ops", u(1), now, 1, u(8))},
+        versions={
+            u(8): VersionRecord(u(8), u(5), 1, CompileState.BUILDING, 1, "a" * 64, now)
+        },
+        compile_jobs={
+            u(9): CompileJobRecord(
+                u(9), u(5), u(8), CompileState.BUILDING, 1, now, now, "policy:1"
+            )
+        },
+    )
+    snapshot = copy.deepcopy(baseline)
+    snapshot.sessions[u(2)] = SessionRecord(
+        u(2), u(1), b"s" * 32, now, now + timedelta(hours=1)
+    )
+    fake = SaveSession()
+    concurrent_group = GroupBrain(
+        id=u(5),
+        slug="on-prem",
+        name="On-Prem",
+        description="Ops",
+        owner_id=u(1),
+        policy_epoch=1,
+        live_version_id=u(80),
+        is_public=True,
+        created_at=now,
+    )
+    concurrent_version = GroupBrainVersion(
+        id=u(8),
+        group_brain_id=u(5),
+        sequence=1,
+        state=CompileState.READY,
+        policy_epoch=1,
+        input_checksum="a" * 64,
+        model_ids={},
+        prompt_version="claims-v1",
+        chunker_version="markdown-v1",
+        scoring_version="rrf-rerank-v1",
+        degraded_engines=[],
+        created_at=now,
+    )
+    concurrent_vault = VaultSource(
+        id=u(4),
+        personal_brain_id=u(3),
+        alias="Alice Vault",
+        head_revision_id=u(400),
+        created_at=now,
+    )
+    fake.add(concurrent_group)
+    fake.add(concurrent_version)
+    fake.add(concurrent_vault)
+
+    await SqlAlchemyAccessStore(cast(AsyncSession, fake)).save(snapshot, baseline=baseline)
+
+    assert concurrent_group.live_version_id == u(80)
+    assert concurrent_version.state is CompileState.READY
+    assert concurrent_vault.head_revision_id == u(400)
+    assert fake.executed == []
+
+
+@pytest.mark.asyncio
+async def test_policy_change_locks_group_and_conditionally_supersedes_inflight_work() -> None:
+    now = datetime.now(UTC)
+    baseline = AccessSnapshot(
+        groups={u(5): GroupRecord(u(5), "on-prem", "On-Prem", "Ops", u(1), now, 1)},
+        versions={
+            u(8): VersionRecord(u(8), u(5), 1, CompileState.BUILDING, 1, "a" * 64, now)
+        },
+        compile_jobs={
+            u(9): CompileJobRecord(
+                u(9), u(5), u(8), CompileState.BUILDING, 1, now, now, "policy:1"
+            )
+        },
+    )
+    snapshot = copy.deepcopy(baseline)
+    snapshot.groups[u(5)].policy_epoch = 2
+    snapshot.versions[u(8)].state = CompileState.SUPERSEDED
+    snapshot.compile_jobs[u(9)].state = CompileState.SUPERSEDED
+    fake = SaveSession()
+
+    await SqlAlchemyAccessStore(cast(AsyncSession, fake)).save(snapshot, baseline=baseline)
+
+    statements = [str(statement).lower() for statement, _ in fake.executed]
+    parameters = [parameters for _, parameters in fake.executed]
+    expected_key = int.from_bytes(u(5).bytes[:8], "big", signed=True)
+    assert any(
+        "pg_advisory_xact_lock" in sql and values == {"lock_key": expected_key}
+        for sql, values in zip(statements, parameters, strict=True)
+    )
+    assert any("for update" in sql and "group_brains" in sql for sql in statements)
+    version_updates = [sql for sql in statements if sql.startswith("update group_brain_versions")]
+    job_updates = [sql for sql in statements if sql.startswith("update compile_jobs")]
+    assert any("state in" in sql and "policy_epoch !=" in sql for sql in version_updates)
+    assert any("state =" in sql and "policy_epoch =" in sql for sql in version_updates)
+    assert any("state in" in sql and "group_version_id in" in sql for sql in job_updates)
+    assert any("state =" in sql and "attempt =" in sql for sql in job_updates)
 
 
 def test_production_app_defers_sql_connections_until_request(
