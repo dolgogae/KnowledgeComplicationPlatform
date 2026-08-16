@@ -17,6 +17,7 @@ COPY backend/pyproject.toml ./
 COPY backend/app app
 COPY backend/alembic.ini ./
 COPY backend/migrations migrations
+COPY mcp-lock.json ./mcp-lock.json
 COPY --from=node-providers /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-providers /opt/group-brain/providers/npm-runtime /opt/group-brain/providers/npm-runtime
 RUN pip install --no-cache-dir . \

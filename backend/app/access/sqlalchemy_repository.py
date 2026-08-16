@@ -128,6 +128,12 @@ class SqlAlchemyAccessRepository(AccessRepositoryQueries):
 ModelT = TypeVar("ModelT")
 
 
+def group_advisory_key(group_id: uuid.UUID) -> int:
+    """Canonical signed PostgreSQL advisory key for Group-scoped mutations."""
+
+    return int.from_bytes(group_id.bytes[:8], "big", signed=True)
+
+
 class SqlAlchemyAccessStore:
     _ACCESS_UOW_LOCK = 4_752_791_019_101
 
@@ -230,10 +236,9 @@ class SqlAlchemyAccessStore:
             # The compiler holds the session-scoped variant of this exact key
             # for the full compile lifetime. Policy writes wait for it, then
             # take the activation row lock before changing epoch/state.
-            key = int.from_bytes(group_id.bytes[:8], "big", signed=True)
             await self.session.execute(
                 text("SELECT pg_advisory_xact_lock(:lock_key)"),
-                {"lock_key": key},
+                {"lock_key": group_advisory_key(group_id)},
             )
             await self.session.execute(
                 select(GroupBrain.id).where(GroupBrain.id == group_id).with_for_update()
@@ -394,9 +399,7 @@ class SqlAlchemyAccessStore:
             stale_versions = select(GroupBrainVersion.id).where(
                 GroupBrainVersion.group_brain_id == group_id,
                 GroupBrainVersion.policy_epoch != item.policy_epoch,
-                GroupBrainVersion.state.in_(
-                    (CompileState.BUILDING, CompileState.VALIDATING)
-                ),
+                GroupBrainVersion.state.in_((CompileState.BUILDING, CompileState.VALIDATING)),
             )
             await self.session.execute(
                 update(CompileJob)
@@ -527,6 +530,7 @@ class SqlAlchemyAccessStore:
                     )
                     .values(state=CompileState.SUPERSEDED)
                 )
+
     async def _save_memberships(self, snapshot: AccessSnapshot) -> None:
         for item in snapshot.memberships.values():
             model = await self._get_or_create(

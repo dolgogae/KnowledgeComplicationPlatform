@@ -29,7 +29,7 @@ x-backend: &backend
     KCP_PROVIDER_WORKSPACE_PATH: /var/lib/group-brain/providers
     KCP_GITHUB_CLIENT_ID_FILE: /run/secrets/github_client_id
     KCP_GITHUB_CLIENT_SECRET_FILE: /run/secrets/github_client_secret
-    KCP_AI_PROVIDER: ${KCP_AI_PROVIDER:-fake}
+    KCP_AI_PROVIDER: ${KCP_AI_PROVIDER:-openai}
     KCP_OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
     KCP_OPENAI_BASE_URL: ${KCP_OPENAI_BASE_URL:-https://api.openai.com/v1}
     KCP_LLM_MODEL: ${KCP_LLM_MODEL:-gpt-5.6-luna}
@@ -40,6 +40,7 @@ x-backend: &backend
     KCP_MCP_BENCHMARK_TIMEOUT_SECONDS: "300"
     KCP_COMPILE_CONCURRENCY: "1"
     KCP_MCP_NODE_RUNTIME_ROOT: /opt/group-brain/providers/npm-runtime
+    KCP_MCP_LOCK_PATH: /srv/group-brain/mcp-lock.json
   secrets:
     - database_url
     - github_client_id

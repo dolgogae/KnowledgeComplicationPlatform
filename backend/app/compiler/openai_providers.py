@@ -79,7 +79,7 @@ class OpenAICompilerEmbeddingProvider(EmbeddingProvider):
         model_id: str,
         *,
         batch_size: int = 64,
-        max_chars: int = 24_000,
+        max_chars: int = 6_000,
     ) -> None:
         self.client = client
         self.model_id = model_id
@@ -105,7 +105,10 @@ class OpenAICompilerEmbeddingProvider(EmbeddingProvider):
                     key=lambda row: int(row["index"]),
                 )
                 parsed = tuple(
-                    tuple(float(value) for value in cast(list[object], row["embedding"]))
+                    tuple(
+                        float(cast(float | int | str, value))
+                        for value in cast(list[object], row["embedding"])
+                    )
                     for row in rows
                 )
             except (KeyError, TypeError, ValueError) as exc:
