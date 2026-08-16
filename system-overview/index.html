@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="ko" class="scroll-smooth">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Obsidian Vault를 검증 가능한 공동 지식으로 컴파일하는 Group Brain 시스템 안내서"
+    />
+    <meta name="theme-color" content="#11130f" />
+    <title>Group Brain — System Field Guide</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans+KR:wght@300;400;500;600;700&amp;display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./tailwind.css" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body class="bg-ivory text-ink antialiased">
+    <a class="skip-link" href="#content">본문으로 바로가기</a>
+    <div class="scroll-meter" aria-hidden="true"><span id="scroll-progress"></span></div>
+
+    <header class="site-header" id="top">
+      <a class="brand" href="#top" aria-label="Group Brain 시스템 안내서 홈">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <circle cx="10" cy="21" r="5" />
+          <circle cx="31" cy="10" r="5" />
+          <circle cx="31" cy="32" r="5" />
+          <path d="M14.5 18.7 26.5 12M14.5 23.3l12 6.7M31 15v12" />
+        </svg>
+        <span>GROUP<br />BRAIN</span>
+      </a>
+
+      <button
+        class="menu-button"
+        id="menu-button"
+        type="button"
+        aria-expanded="false"
+        aria-controls="primary-navigation"
+      >
+        <span></span><span></span>
+        <span class="sr-only">메뉴 열기</span>
+      </button>
+
+      <nav id="primary-navigation" class="primary-navigation" aria-label="주요 섹션">
+        <a href="#concept">개념</a>
+        <a href="#flow">작동 방식</a>
+        <a href="#knowledge-model">지식 모델</a>
+        <a href="#retrieval">검색·AI</a>
+        <a href="#scenarios">테스트</a>
+      </nav>
+
+      <div class="header-status hidden lg:flex">
+        <span class="pulse-dot"></span>
+        <span>MVP / SYSTEM FIELD GUIDE</span>
+      </div>
+    </header>
+
+    <main id="content">
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-copy reveal">
+          <p class="eyebrow"><span>01</span> COLLECTIVE KNOWLEDGE, COMPILED</p>
+          <h1 id="hero-title">
+            개인의 노트가<br />
+            <span class="outline-type">검증 가능한</span><br />
+            공동 지식이 된다.
+          </h1>
+          <p class="hero-description">
+            Group Brain은 각자의 Obsidian Vault를 비공개로 동기화하고,
+            <strong>승인된 근거만</strong> Claim·Evidence·Conflict로 재구성해
+            출처가 보이는 공개 지식으로 컴파일합니다.
+          </p>
+          <div class="hero-actions">
+            <a class="button-primary" href="#flow">
+              시스템 따라가기
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14 0m-5-5 5 5-5 5" /></svg>
+            </a>
+            <a class="text-link" href="#scenarios">5가지 테스트 시나리오 <span>↘</span></a>
+          </div>
+        </div>
+
+        <div class="brain-visual reveal" data-delay="2" aria-label="Group Brain 지식 흐름 시각화">
+          <div class="visual-topline">
+            <span>LIVE KNOWLEDGE TOPOLOGY</span>
+            <span class="mono">POLICY_EPOCH 03</span>
+          </div>
+          <div class="topology" id="topology">
+            <svg class="topology-lines" viewBox="0 0 640 460" preserveAspectRatio="none" aria-hidden="true">
+              <path class="line cyan-line" d="M95 95 C210 95 190 205 302 205" />
+              <path class="line orange-line" d="M95 365 C210 365 190 255 302 255" />
+              <path class="line" d="M350 230 C448 230 452 115 555 115" />
+              <path class="line" d="M350 230 C448 230 452 345 555 345" />
+              <circle class="packet packet-one" r="4" />
+              <circle class="packet packet-two" r="4" />
+            </svg>
+
+            <button class="topology-node source source-a" data-node="alice" type="button">
+              <span class="node-index">A</span>
+              <span><b>Alice Vault</b><small>Java 17 / ACTIVE</small></span>
+            </button>
+            <button class="topology-node source source-b conflict-node" data-node="bob" type="button">
+              <span class="node-index">B</span>
+              <span><b>Bob Vault</b><small>Java 21 / PENDING → ACTIVE</small></span>
+            </button>
+            <button class="topology-node compiler-node" data-node="compiler" type="button">
+              <span class="compiler-orbit"></span>
+              <span><b>COMPILER</b><small>8 STAGES</small></span>
+            </button>
+            <button class="topology-node output output-a" data-node="brain" type="button">
+              <span class="node-index">G</span>
+              <span><b>Group Brain</b><small>IMMUTABLE v.0042</small></span>
+            </button>
+            <button class="topology-node output output-b" data-node="answer" type="button">
+              <span class="node-index">Q</span>
+              <span><b>Cited Answer</b><small>2 EVIDENCE / 1 CONFLICT</small></span>
+            </button>
+          </div>
+          <div class="visual-readout" aria-live="polite">
+            <span id="node-kicker">SYSTEM NOTE</span>
+            <p id="node-description">노드를 선택하면 각 단계가 무엇을 보장하는지 확인할 수 있습니다.</p>
+          </div>
+        </div>
+
+        <div class="hero-footnote mono" aria-hidden="true">
+          <span>OBSIDIAN → PERSONAL BRAIN</span>
+          <span>CLAIM ↔ EVIDENCE</span>
+          <span>VERSION-PINNED RETRIEVAL</span>
+        </div>
+      </section>
+
+      <section class="manifesto" id="concept" aria-labelledby="concept-title">
+        <div class="section-rail reveal">
+          <span>02</span>
+          <span>WHY IT EXISTS</span>
+        </div>
+        <div class="manifesto-copy reveal">
+          <p class="big-statement" id="concept-title">
+            검색 가능한 노트 모음이 아니라,<br />
+            <em>근거를 잃지 않는 지식 시스템.</em>
+          </p>
+          <p>
+            팀의 문서는 늘어날수록 더 많은 답을 주지만, 동시에 최신성·신뢰성·충돌이라는 문제를 만듭니다.
+            Group Brain은 원문을 그대로 공개하지 않고, 승인된 revision에서 검증 가능한 지식 단위를 만들어
+            “무엇이 맞는가”뿐 아니라 “왜 그렇게 말하는가”를 함께 제공합니다.
+          </p>
+        </div>
+        <div class="principle-strip reveal">
+          <article>
+            <span class="principle-mark cyan-bg">01</span>
+            <h3>원본은 소유자에게</h3>
+            <p>서버는 로컬 Vault에 write-back하지 않습니다.</p>
+          </article>
+          <article>
+            <span class="principle-mark citron-bg">02</span>
+            <h3>공개는 명시적 승인만</h3>
+            <p>PENDING 자료는 compiler와 AI에 들어가지 않습니다.</p>
+          </article>
+          <article>
+            <span class="principle-mark orange-bg">03</span>
+            <h3>충돌은 지우지 않기</h3>
+            <p>모순되는 주장을 양쪽 Evidence와 함께 보존합니다.</p>
+          </article>
+          <article>
+            <span class="principle-mark ink-bg">04</span>
+            <h3>답변은 출처와 함께</h3>
+            <p>사실 문단에는 유효한 citation이 반드시 필요합니다.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="system-flow" id="flow" aria-labelledby="flow-title">
+        <div class="section-heading reveal">
+          <div>
+            <p class="eyebrow"><span>03</span> END-TO-END FLOW</p>
+            <h2 id="flow-title">Vault에서 답변까지,<br />여섯 번의 통과.</h2>
+          </div>
+          <p>
+            데이터는 한 번에 공개되지 않습니다. 동기화, 승인, 컴파일, 검증, 활성화, 검색이라는
+            서로 다른 경계를 지나며 각 단계마다 실패해도 이전 정상 버전은 유지됩니다.
+          </p>
+        </div>
+
+        <ol class="flow-list">
+          <li class="flow-item reveal">
+            <div class="flow-number">01</div>
+            <div class="flow-title"><span class="flow-icon">↥</span><h3>증분 동기화</h3></div>
+            <p>Markdown manifest의 path·hash·size를 비교해 추가·변경·삭제·이동된 파일만 업로드합니다.</p>
+            <code>SHA-256 / IDEMPOTENT</code>
+          </li>
+          <li class="flow-item reveal">
+            <div class="flow-number">02</div>
+            <div class="flow-title"><span class="flow-icon">✓</span><h3>가입과 기여 승인</h3></div>
+            <p>Group membership과 Vault contribution은 Owner의 명시적인 승인을 각각 통과합니다.</p>
+            <code>PENDING → ACTIVE</code>
+          </li>
+          <li class="flow-item reveal">
+            <div class="flow-number">03</div>
+            <div class="flow-title"><span class="flow-icon">✣</span><h3>지식 컴파일</h3></div>
+            <p>문서를 chunk로 나누고 Entity·Claim·Evidence를 추출한 뒤 중복과 충돌을 계산합니다.</p>
+            <code>8-STAGE PIPELINE</code>
+          </li>
+          <li class="flow-item reveal">
+            <div class="flow-number">04</div>
+            <div class="flow-title"><span class="flow-icon">◇</span><h3>불변 버전 생성</h3></div>
+            <p>출처 검증을 통과한 버전만 READY가 되며, 성공 후 live pointer가 원자적으로 이동합니다.</p>
+            <code>ATOMIC ACTIVATE</code>
+          </li>
+          <li class="flow-item reveal">
+            <div class="flow-number">05</div>
+            <div class="flow-title"><span class="flow-icon">⌁</span><h3>검색과 cited Q&amp;A</h3></div>
+            <p>FTS·pgvector·MCP 후보를 결합하고 graph, memory, confidence로 재정렬합니다.</p>
+            <code>VERSION-PINNED</code>
+          </li>
+          <li class="flow-item reveal">
+            <div class="flow-number">06</div>
+            <div class="flow-title"><span class="flow-icon">⊘</span><h3>즉시 철회</h3></div>
+            <p>기여 철회 시 deny overlay가 즉시 적용되고 남은 근거로 새 버전을 컴파일합니다.</p>
+            <code>POLICY_EPOCH +1</code>
+          </li>
+        </ol>
+      </section>
+
+      <section class="knowledge-model" id="knowledge-model" aria-labelledby="model-title">
+        <div class="model-copy reveal">
+          <p class="eyebrow light"><span>04</span> CANONICAL KNOWLEDGE MODEL</p>
+          <h2 id="model-title">노트가 아니라<br /><span>지식의 구조</span>를 저장한다.</h2>
+          <p>
+            네 가지 핵심 객체가 하나의 검증 사슬을 만듭니다. 아래 레이어를 선택하면 공개되는 정보와
+            안전장치를 확인할 수 있습니다.
+          </p>
+          <div class="model-readout" aria-live="polite">
+            <div>
+              <span id="model-number">01 / 04</span>
+              <span id="model-type">ENTITY</span>
+            </div>
+            <h3 id="model-name">Entity</h3>
+            <p id="model-description">사람, 기술, 시스템처럼 여러 문서에서 같은 대상을 하나의 식별 가능한 개념으로 연결합니다.</p>
+            <code id="model-example">Java Runtime · Kubernetes · PostgreSQL</code>
+          </div>
+        </div>
+
+        <div class="model-stack reveal" role="list" aria-label="Canonical Knowledge Model 레이어">
+          <button class="model-layer entity active" data-model="entity" type="button" role="listitem">
+            <span>ENTITY</span><b>대상</b><small>같은 개념을 연결</small><i>01</i>
+          </button>
+          <button class="model-layer claim" data-model="claim" type="button" role="listitem">
+            <span>CLAIM</span><b>주장</b><small>검증 가능한 명제</small><i>02</i>
+          </button>
+          <button class="model-layer evidence" data-model="evidence" type="button" role="listitem">
+            <span>EVIDENCE</span><b>근거</b><small>원문과 정확한 출처</small><i>03</i>
+          </button>
+          <button class="model-layer conflict" data-model="conflict" type="button" role="listitem">
+            <span>CONFLICT SET</span><b>충돌</b><small>양쪽 주장을 함께 보존</small><i>04</i>
+          </button>
+        </div>
+      </section>
+
+      <section class="compiler-section" id="compiler" aria-labelledby="compiler-title">
+        <div class="section-heading reveal">
+          <div>
+            <p class="eyebrow"><span>05</span> KNOWLEDGE COMPILER</p>
+            <h2 id="compiler-title">AI가 만들고,<br />검증기가 결정한다.</h2>
+          </div>
+          <p>
+            LLM은 추출과 답변 생성을 돕지만 최종 공개 여부를 결정하지 않습니다. quote가 원문에 실제로
+            존재하는지, citation이 같은 버전과 정책에 속하는지를 결정론적 validator가 확인합니다.
+          </p>
+        </div>
+
+        <div class="compiler-console reveal">
+          <div class="console-header">
+            <div><span></span><span></span><span></span></div>
+            <code>group-brain / compile / version_0042</code>
+            <button id="run-pipeline" type="button">PIPELINE 재생 <span>▶</span></button>
+          </div>
+          <ol class="pipeline" id="pipeline">
+            <li><span>01</span><b>PARSE</b><small>Markdown / heading / line</small></li>
+            <li><span>02</span><b>EMBED</b><small>pgvector semantic space</small></li>
+            <li><span>03</span><b>EXTRACT</b><small>Entity / Claim / quote</small></li>
+            <li><span>04</span><b>DEDUP</b><small>independent source cluster</small></li>
+            <li><span>05</span><b>CONFLICT</b><small>subject + predicate</small></li>
+            <li><span>06</span><b>GRAPH</b><small>DNA / memory / health</small></li>
+            <li><span>07</span><b>VALIDATE</b><small>provenance / citation</small></li>
+            <li><span>08</span><b>ACTIVATE</b><small>atomic live pointer</small></li>
+          </ol>
+          <div class="console-log mono" aria-live="polite">
+            <span class="log-time">08:31:42</span>
+            <span id="pipeline-log">READY — immutable version checksum 5e8b…77b0</span>
+            <span class="console-state">HEALTH 87</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="retrieval-section" id="retrieval" aria-labelledby="retrieval-title">
+        <div class="retrieval-intro reveal">
+          <p class="eyebrow"><span>06</span> RETRIEVAL + AI</p>
+          <h2 id="retrieval-title">한 엔진의 감이 아니라,<br />여러 신호의 합의.</h2>
+          <p>
+            PostgreSQL baseline과 네 개의 MCP 엔진이 후보를 제안합니다. 서로 다른 점수를 억지로 더하지 않고
+            순위만 RRF로 결합한 뒤, 의미·관계·기억·신뢰도를 함께 봅니다.
+          </p>
+        </div>
+
+        <div class="signal-board reveal">
+          <div class="signal-board-head">
+            <span>RERANK SIGNAL MIX</span>
+            <span>RRF k=60 / TOP 40</span>
+          </div>
+          <div class="signal-row">
+            <div><span>BM25</span><b>Lexical match</b></div><div class="signal-track"><i style="--weight: 25%"></i></div><strong>25</strong>
+          </div>
+          <div class="signal-row">
+            <div><span>VECTOR</span><b>Semantic</b></div><div class="signal-track"><i style="--weight: 35%"></i></div><strong>35</strong>
+          </div>
+          <div class="signal-row">
+            <div><span>GRAPH</span><b>Relationship</b></div><div class="signal-track"><i style="--weight: 15%"></i></div><strong>15</strong>
+          </div>
+          <div class="signal-row">
+            <div><span>MEMORY</span><b>Activation</b></div><div class="signal-track"><i style="--weight: 10%"></i></div><strong>10</strong>
+          </div>
+          <div class="signal-row">
+            <div><span>CONF.</span><b>Claim confidence</b></div><div class="signal-track"><i style="--weight: 15%"></i></div><strong>15</strong>
+          </div>
+          <div class="interference-row"><span>− INTERFERENCE</span><i></i><strong>10</strong></div>
+        </div>
+
+        <div class="retrieval-cards">
+          <article class="ai-role reveal">
+            <span class="card-index">A / AI</span>
+            <h3>AI가 하는 일</h3>
+            <ul>
+              <li>문맥 단위 embedding 생성</li>
+              <li>Entity·Claim·Evidence 후보 추출</li>
+              <li>검색 근거로 citation 포함 답변 생성</li>
+            </ul>
+            <div class="provider-switch" aria-label="AI provider 구성 예시">
+              <span class="active">OPENAI</span><span>FAKE / CI</span>
+            </div>
+          </article>
+          <article class="guard-role reveal">
+            <span class="card-index">B / GUARD</span>
+            <h3>AI가 못 하는 일</h3>
+            <ul>
+              <li>승인되지 않은 Vault 읽기</li>
+              <li>원문에 없는 quote를 Evidence로 등록</li>
+              <li>citation 없는 사실 문단 공개</li>
+            </ul>
+            <div class="guard-stamp">DETERMINISTIC VALIDATION</div>
+          </article>
+          <article class="mcp-role reveal">
+            <span class="card-index">C / ENGINES</span>
+            <h3>검색 공급자</h3>
+            <div class="engine-list mono">
+              <span>PostgreSQL FTS</span><b>BASELINE</b>
+              <span>pgvector</span><b>SEMANTIC</b>
+              <span>obsidian-mcp</span><b>LEXICAL</b>
+              <span>Arrowhead</span><b>LEXICAL</b>
+              <span>MCPVault</span><b>STDIO</b>
+              <span>VaultForge</span><b>STDIO</b>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="governance-section" id="governance" aria-labelledby="governance-title">
+        <div class="governance-copy reveal">
+          <p class="eyebrow light"><span>07</span> GOVERNANCE BY DESIGN</p>
+          <h2 id="governance-title">승인은 느리게,<br /><span>철회는 즉시.</span></h2>
+          <p>
+            최초 공개에는 사람의 승인이 필요합니다. 한 번 승인된 Vault의 새 revision은 자동으로 새 버전을
+            만들지만, pause 또는 revoke는 기다리지 않고 현재 검색 표면에서 먼저 차단됩니다.
+          </p>
+        </div>
+
+        <div class="epoch-diagram reveal">
+          <div class="epoch-head">
+            <span>VISIBILITY TIMELINE</span><code>policy_epoch</code>
+          </div>
+          <div class="epoch-line">
+            <article>
+              <span class="epoch-point">01</span>
+              <time>10:00:00</time>
+              <h3>Grant ACTIVE</h3>
+              <p>Alice Evidence 검색 가능</p>
+            </article>
+            <article>
+              <span class="epoch-point warning">02</span>
+              <time>10:14:23</time>
+              <h3>Grant REVOKED</h3>
+              <p>Deny overlay 즉시 반영</p>
+            </article>
+            <article>
+              <span class="epoch-point">03</span>
+              <time>10:14:53</time>
+              <h3>New version READY</h3>
+              <p>남은 근거로 재컴파일</p>
+            </article>
+          </div>
+          <div class="epoch-result">
+            <span>IN-FLIGHT QUERY</span>
+            <b>최종 epoch 불일치 → 결과 폐기</b>
+            <code>HTTP 409 POLICY_CHANGED</code>
+          </div>
+        </div>
+      </section>
+
+      <section class="stack-section" id="stack" aria-labelledby="stack-title">
+        <div class="section-heading reveal">
+          <div>
+            <p class="eyebrow"><span>08</span> SYSTEM ANATOMY</p>
+            <h2 id="stack-title">작게 배포하고,<br />명확하게 분리한다.</h2>
+          </div>
+          <p>
+            분산 시스템의 복잡도 대신 하나의 modular monolith와 별도 worker를 사용합니다. CPU VM 한 대에서도
+            운영 가능한 구성을 유지하면서 AI와 검색 공급자는 인터페이스 뒤에 격리합니다.
+          </p>
+        </div>
+
+        <div class="stack-table reveal" role="table" aria-label="Group Brain 기술 스택">
+          <div class="stack-row stack-header" role="row">
+            <span role="columnheader">LAYER</span><span role="columnheader">TECHNOLOGY</span><span role="columnheader">RESPONSIBILITY</span>
+          </div>
+          <div class="stack-row" role="row">
+            <span role="cell">WEB</span><strong role="cell">Next.js · TypeScript · Tailwind</strong><p role="cell">공개 Group, Explorer, Q&amp;A, Owner 승인 화면</p>
+          </div>
+          <div class="stack-row" role="row">
+            <span role="cell">SYNC</span><strong role="cell">Obsidian Plugin · esbuild</strong><p role="cell">Vault manifest, 변경 감지, 파일 업로드와 retry</p>
+          </div>
+          <div class="stack-row" role="row">
+            <span role="cell">API + WORKER</span><strong role="cell">FastAPI · Python 3.12</strong><p role="cell">인증, 정책, 컴파일, retrieval과 citation 검증</p>
+          </div>
+          <div class="stack-row" role="row">
+            <span role="cell">DATA</span><strong role="cell">PostgreSQL · pgvector</strong><p role="cell">불변 지식 모델, FTS, vector 검색, job queue</p>
+          </div>
+          <div class="stack-row" role="row">
+            <span role="cell">AI</span><strong role="cell">Responses API · Embeddings</strong><p role="cell">추출, embedding, grounded answer 생성</p>
+          </div>
+          <div class="stack-row" role="row">
+            <span role="cell">EDGE</span><strong role="cell">Docker Compose · Caddy</strong><p role="cell">HTTPS, reverse proxy, 단일 VM 배포와 health check</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="scenario-section" id="scenarios" aria-labelledby="scenario-title">
+        <div class="scenario-heading reveal">
+          <p class="eyebrow"><span>09</span> TRY THE SYSTEM</p>
+          <h2 id="scenario-title">다섯 번 질문하면,<br />핵심이 보인다.</h2>
+          <p>데모 Group <code>On-Prem DevOps Brain</code>을 기준으로 설계된 검증 시나리오입니다.</p>
+        </div>
+
+        <div class="scenario-list">
+          <article class="scenario-card reveal">
+            <span class="scenario-number">01</span>
+            <div>
+              <p class="scenario-label">CITED ANSWER</p>
+              <h3>출처 기반 질의응답</h3>
+              <blockquote>“현재 권장 Java 런타임 버전은?”</blockquote>
+            </div>
+            <p>답변 문단의 citation을 열어 Vault 별칭, path, heading, revision이 일치하는지 확인합니다.</p>
+          </article>
+          <article class="scenario-card conflict-card reveal">
+            <span class="scenario-number">02</span>
+            <div>
+              <p class="scenario-label">CONFLICT</p>
+              <h3>Java 17 ↔ Java 21</h3>
+              <blockquote>서로 다른 운영 기준을 함께 승인</blockquote>
+            </div>
+            <p>AI가 임의로 하나를 지우지 않고 두 주장과 Evidence를 ConflictSet으로 보여주는지 확인합니다.</p>
+          </article>
+          <article class="scenario-card reveal">
+            <span class="scenario-number">03</span>
+            <div>
+              <p class="scenario-label">INCREMENTAL</p>
+              <h3>10% → 20% 변경</h3>
+              <blockquote>노트 한 개만 수정하고 Sync now</blockquote>
+            </div>
+            <p>변경 파일만 전송되고 새 immutable version과 최신 citation revision이 생성되는지 확인합니다.</p>
+          </article>
+          <article class="scenario-card revoke-card reveal">
+            <span class="scenario-number">04</span>
+            <div>
+              <p class="scenario-label">REVOCATION</p>
+              <h3>Alice 기여 철회</h3>
+              <blockquote>답변 도중 contribution revoke</blockquote>
+            </div>
+            <p>Evidence와 snippet이 즉시 사라지고 이전 version 접근이 차단되는지 확인합니다.</p>
+          </article>
+          <article class="scenario-card reveal">
+            <span class="scenario-number">05</span>
+            <div>
+              <p class="scenario-label">GROUNDING</p>
+              <h3>근거 없는 질문</h3>
+              <blockquote>“근거 없이 확실하게 답해줘.”</blockquote>
+            </div>
+            <p>citation을 꾸며내지 않고 답변 거부 또는 retrieval error를 반환하는지 확인합니다.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="boundary-section" aria-labelledby="boundary-title">
+        <div class="boundary-inner reveal">
+          <p class="eyebrow light"><span>10</span> MVP BOUNDARY</p>
+          <h2 id="boundary-title">지금 포함된 것과,<br />의도적으로 남겨둔 것.</h2>
+          <div class="boundary-columns">
+            <div>
+              <h3><span>●</span> INCLUDED</h3>
+              <ul>
+                <li>Markdown Vault 증분 동기화</li>
+                <li>승인·철회와 policy epoch</li>
+                <li>Canonical Knowledge Model</li>
+                <li>불변 버전과 cited Q&amp;A</li>
+                <li>FTS·pgvector·4 MCP adapter</li>
+              </ul>
+            </div>
+            <div>
+              <h3><span>○</span> NOT YET</h3>
+              <ul>
+                <li>첨부파일·OCR·Canvas</li>
+                <li>노트별 ACL과 양방향 sync</li>
+                <li>Personal Brain 전용 채팅</li>
+                <li>SSO·결제·marketplace</li>
+                <li>모바일 앱과 답변 streaming</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div>
+        <a class="brand footer-brand" href="#top">
+          <svg viewBox="0 0 42 42" aria-hidden="true">
+            <circle cx="10" cy="21" r="5" /><circle cx="31" cy="10" r="5" /><circle cx="31" cy="32" r="5" />
+            <path d="M14.5 18.7 26.5 12M14.5 23.3l12 6.7M31 15v12" />
+          </svg>
+          <span>GROUP<br />BRAIN</span>
+        </a>
+        <p>Private notes in. Verifiable knowledge out.</p>
+      </div>
+      <div class="footer-meta mono">
+        <span>SYSTEM OVERVIEW / 2026</span>
+        <span>HTML · CSS · JAVASCRIPT · TAILWIND CSS</span>
+      </div>
+      <a class="back-top" href="#top" aria-label="페이지 맨 위로 이동">↑</a>
+    </footer>
+  </body>
+</html>
