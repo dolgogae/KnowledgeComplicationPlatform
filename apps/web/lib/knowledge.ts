@@ -23,6 +23,7 @@ export function dnaTotal(dna: KnowledgeDna): number {
   return dna.topics.reduce((sum, topic) => sum + topic.value, 0);
 }
 
-export function formatCount(value: number): string {
+export function formatCount(value: number | null): string {
+  if (value === null) return "—";
   return new Intl.NumberFormat("ko-KR").format(value);
 }

@@ -136,6 +136,9 @@ services:
       - /workspace/apps/web/.next/cache:size=64m,mode=1777
     environment:
       NEXT_PUBLIC_API_BASE_URL: ""
+      NEXT_PUBLIC_DEMO_LOGIN: "false"
+      NEXT_PUBLIC_DEMO_FIXTURES: "false"
+      KCP_INTERNAL_API_BASE_URL: http://api:8000
       NEXT_TELEMETRY_DISABLED: "1"
     depends_on:
       api:

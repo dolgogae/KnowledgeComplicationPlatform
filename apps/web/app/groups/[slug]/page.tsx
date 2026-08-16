@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-
-import { GroupExplorer } from "@/components/group-explorer";
-import { primaryGroup } from "@/lib/demo-data";
+import { GroupPageClient } from "@/components/group-page-client";
 
 export const metadata: Metadata = {
   title: "On-Prem DevOps Brain",
@@ -11,7 +8,5 @@ export const metadata: Metadata = {
 
 export default async function GroupPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  if (slug !== primaryGroup.slug) notFound();
-
-  return <main id="main-content"><GroupExplorer group={primaryGroup} /></main>;
+  return <GroupPageClient slug={slug} />;
 }

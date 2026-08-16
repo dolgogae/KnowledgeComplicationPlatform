@@ -20,11 +20,11 @@ export function GroupCard({ group, index }: { group: GroupSummary; index: number
         </div>
       </div>
       <div className="group-card-stats">
-        <div><strong>{group.health}</strong><span>HEALTH</span></div>
+          <div><strong>{group.health}</strong><span>HEALTH</span></div>
         <dl>
           <div><dt>Claims</dt><dd>{formatCount(group.claims)}</dd></div>
           <div><dt>Evidence</dt><dd>{formatCount(group.evidence)}</dd></div>
-          <div><dt>Contributors</dt><dd>{group.members}</dd></div>
+          <div><dt>Contributors</dt><dd>{formatCount(group.members)}</dd></div>
         </dl>
         <div className="card-version mono"><span>{group.version}</span><span>{group.updatedAt}</span></div>
         <Link className="round-link" href={`/groups/${group.slug}`} aria-label={`${group.name} 열기`}><ArrowUpRight /></Link>
