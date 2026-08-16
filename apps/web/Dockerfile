@@ -12,6 +12,14 @@ COPY apps/web apps/web
 COPY packages/contracts packages/contracts
 RUN npm run build --workspace @group-brain/web
 
+FROM dependencies AS development
+ENV NODE_ENV=development
+COPY apps/web apps/web
+COPY packages/contracts packages/contracts
+USER node
+EXPOSE 3000
+CMD ["npm", "run", "dev", "--workspace", "@group-brain/web"]
+
 FROM dependencies AS production-dependencies
 RUN npm prune --omit=dev
 

@@ -164,6 +164,15 @@ def test_compose_migration_uses_the_same_database_configuration() -> None:
     assert production["web"]["environment"]["KCP_INTERNAL_API_BASE_URL"] == "http://api:8000"
 
 
+def test_development_web_uses_the_dependency_complete_image_stage() -> None:
+    development = _compose("docker-compose.yml")["services"]["web"]
+    dockerfile = (REPOSITORY_ROOT / "apps" / "web" / "Dockerfile").read_text(encoding="utf-8")
+
+    assert development["build"]["target"] == "development"
+    assert "FROM dependencies AS development" in dockerfile
+    assert "ENV NODE_ENV=development" in dockerfile
+
+
 def test_caddy_routes_readiness_to_the_api() -> None:
     caddyfile = (REPOSITORY_ROOT / "Caddyfile").read_text(encoding="utf-8")
 
@@ -172,16 +181,10 @@ def test_caddy_routes_readiness_to_the_api() -> None:
 
 
 def test_web_image_includes_the_shared_contract_workspace() -> None:
-    dockerfile = (REPOSITORY_ROOT / "apps" / "web" / "Dockerfile").read_text(
-        encoding="utf-8"
-    )
+    dockerfile = (REPOSITORY_ROOT / "apps" / "web" / "Dockerfile").read_text(encoding="utf-8")
 
     assert "COPY packages/contracts packages/contracts" in dockerfile
     assert (
-        "COPY --chown=node:node packages/contracts/package.json "
-        "packages/contracts/package.json"
+        "COPY --chown=node:node packages/contracts/package.json packages/contracts/package.json"
     ) in dockerfile
-    assert (
-        "COPY --chown=node:node packages/contracts/src packages/contracts/src"
-        in dockerfile
-    )
+    assert "COPY --chown=node:node packages/contracts/src packages/contracts/src" in dockerfile
