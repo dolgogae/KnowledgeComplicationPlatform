@@ -295,8 +295,16 @@ class ContributionGrant(TimestampMixin, Base):
 class GroupBrainVersion(TimestampMixin, Base):
     __tablename__ = "group_brain_versions"
     __table_args__ = (
-        UniqueConstraint("group_brain_id", "sequence"),
-        UniqueConstraint("group_brain_id", "input_checksum"),
+        UniqueConstraint(
+            "group_brain_id", "sequence", name="uq_group_brain_versions_group_sequence"
+        ),
+        Index(
+            "uq_group_brain_versions_ready_input",
+            "group_brain_id",
+            "input_checksum",
+            unique=True,
+            postgresql_where=text("state IN ('READY', 'READY_DEGRADED')"),
+        ),
         CheckConstraint("sequence > 0", name="positive_sequence"),
         CheckConstraint("policy_epoch >= 0", name="version_nonnegative_policy_epoch"),
         CheckConstraint(
@@ -539,6 +547,25 @@ class ConflictClaim(Base):
     claim_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("claims.id", ondelete="CASCADE"), primary_key=True
     )
+
+
+class KnowledgeGraphEdge(Base):
+    __tablename__ = "graph_edges"
+    __table_args__ = (
+        UniqueConstraint("group_version_id", "source_id", "target_id", "kind"),
+        CheckConstraint("weight >= 0", name="graph_edge_nonnegative_weight"),
+        Index("ix_graph_edges_source", "group_version_id", "source_id"),
+        Index("ix_graph_edges_target", "group_version_id", "target_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    group_version_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("group_brain_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    source_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    target_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    kind: Mapped[str] = mapped_column(String(80), nullable=False)
+    weight: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 class QueryRun(TimestampMixin, Base):

@@ -324,8 +324,16 @@ def upgrade() -> None:
             name="ck_group_brain_versions_health_range",
         ),
         sa.ForeignKeyConstraint(["group_brain_id"], ["group_brains.id"], ondelete="CASCADE"),
-        sa.UniqueConstraint("group_brain_id", "sequence"),
-        sa.UniqueConstraint("group_brain_id", "input_checksum"),
+        sa.UniqueConstraint(
+            "group_brain_id",
+            "sequence",
+            name="uq_group_brain_versions_group_sequence",
+        ),
+        sa.UniqueConstraint(
+            "group_brain_id",
+            "input_checksum",
+            name="uq_group_brain_versions_group_input_checksum",
+        ),
     )
     op.create_index(
         "ix_group_brain_versions_group_brain_id", "group_brain_versions", ["group_brain_id"]
@@ -670,7 +678,7 @@ def upgrade() -> None:
         """
         CREATE FUNCTION guard_group_version_update() RETURNS trigger AS $$
         BEGIN
-          IF NEW.policy_epoch <> OLD.policy_epoch THEN
+          IF OLD.state <> 'QUEUED' AND NEW.policy_epoch <> OLD.policy_epoch THEN
             RAISE EXCEPTION 'group version policy_epoch is immutable' USING ERRCODE = '55000';
           END IF;
           IF OLD.state IN ('READY', 'READY_DEGRADED') THEN

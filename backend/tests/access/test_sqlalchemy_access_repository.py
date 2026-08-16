@@ -294,19 +294,13 @@ async def test_unrelated_auth_save_preserves_worker_owned_live_version_head_and_
     baseline = AccessSnapshot(
         vaults={u(4): VaultRecord(u(4), u(1), "Alice Vault", now, u(40))},
         groups={u(5): GroupRecord(u(5), "on-prem", "On-Prem", "Ops", u(1), now, 1, u(8))},
-        versions={
-            u(8): VersionRecord(u(8), u(5), 1, CompileState.BUILDING, 1, "a" * 64, now)
-        },
+        versions={u(8): VersionRecord(u(8), u(5), 1, CompileState.BUILDING, 1, "a" * 64, now)},
         compile_jobs={
-            u(9): CompileJobRecord(
-                u(9), u(5), u(8), CompileState.BUILDING, 1, now, now, "policy:1"
-            )
+            u(9): CompileJobRecord(u(9), u(5), u(8), CompileState.BUILDING, 1, now, now, "policy:1")
         },
     )
     snapshot = copy.deepcopy(baseline)
-    snapshot.sessions[u(2)] = SessionRecord(
-        u(2), u(1), b"s" * 32, now, now + timedelta(hours=1)
-    )
+    snapshot.sessions[u(2)] = SessionRecord(u(2), u(1), b"s" * 32, now, now + timedelta(hours=1))
     fake = SaveSession()
     concurrent_group = GroupBrain(
         id=u(5),
@@ -357,13 +351,9 @@ async def test_policy_change_locks_group_and_conditionally_supersedes_inflight_w
     now = datetime.now(UTC)
     baseline = AccessSnapshot(
         groups={u(5): GroupRecord(u(5), "on-prem", "On-Prem", "Ops", u(1), now, 1)},
-        versions={
-            u(8): VersionRecord(u(8), u(5), 1, CompileState.BUILDING, 1, "a" * 64, now)
-        },
+        versions={u(8): VersionRecord(u(8), u(5), 1, CompileState.BUILDING, 1, "a" * 64, now)},
         compile_jobs={
-            u(9): CompileJobRecord(
-                u(9), u(5), u(8), CompileState.BUILDING, 1, now, now, "policy:1"
-            )
+            u(9): CompileJobRecord(u(9), u(5), u(8), CompileState.BUILDING, 1, now, now, "policy:1")
         },
     )
     snapshot = copy.deepcopy(baseline)

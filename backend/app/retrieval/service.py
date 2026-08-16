@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 
 from app.retrieval.domain import (
     ClaimRecord,
@@ -13,6 +13,7 @@ from app.retrieval.domain import (
     QueryPin,
     RankedCandidate,
     RetrievalCandidate,
+    SuccessfulQueryRecord,
 )
 from app.retrieval.errors import BaselineUnavailable, RetrievalError, not_found, version_gone
 from app.retrieval.mcp import AdapterMcpSearchSource, McpSearchAdapter, McpSearchSource
@@ -45,6 +46,7 @@ class RetrievalService:
         *,
         mcp_adapters: Sequence[McpSearchAdapter] = (),
         mcp_source: McpSearchSource | None = None,
+        closer: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         if mcp_adapters and mcp_source is not None:
             raise ValueError("Configure either mcp_adapters or mcp_source, not both")
@@ -54,6 +56,12 @@ class RetrievalService:
         self.mcp_source = mcp_source or (
             AdapterMcpSearchSource(tuple(mcp_adapters)) if mcp_adapters else None
         )
+        self._closer = closer
+
+    async def close(self) -> None:
+        if self._closer is not None:
+            await self._closer()
+            self._closer = None
 
     async def explorer(
         self,
@@ -248,7 +256,7 @@ class RetrievalService:
             for item in ranked
             if item.candidate.conflict_set_id is not None
         }
-        return QueryResponse(
+        response = QueryResponse(
             version_id=pin.version.id,
             policy_epoch=pin.policy_epoch,
             answer=[
@@ -278,6 +286,27 @@ class RetrievalService:
             ),
             degraded_engines=sorted(set((*pin.version.degraded_engines, *degraded))),
         )
+        await self.repository.record_successful_query(
+            pin,
+            SuccessfulQueryRecord(
+                question=command.question,
+                paragraphs=tuple(generated),
+                cited_evidence_ids=tuple(sorted(referenced_ids, key=lambda item: item.bytes)),
+                activated_chunk_ids=tuple(
+                    sorted(
+                        {context_by_id[item].chunk_id for item in referenced_ids},
+                        key=lambda item: item.bytes,
+                    )
+                ),
+                score_breakdown={
+                    key: float(value)
+                    for key, value in response.score_breakdown.model_dump().items()
+                },
+                confidence=response.confidence,
+                degraded_engines=tuple(response.degraded_engines),
+            ),
+        )
+        return response
 
     async def _search_mcp(
         self, pin: QueryPin, question: str

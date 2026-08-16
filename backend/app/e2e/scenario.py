@@ -394,12 +394,13 @@ class MvpScenario:
         )
         self.compile_started = False
         self.application: FastAPI = create_app(
-            settings=Settings(
-                _env_file=None,
-                demo_mode=True,
-                session_cookie_secure=False,
-                ai_provider="fake",
-                log_level="CRITICAL",
+            settings=Settings.model_validate(
+                {
+                    "demo_mode": True,
+                    "session_cookie_secure": False,
+                    "ai_provider": "fake",
+                    "log_level": "CRITICAL",
+                }
             ),
             repository=self.access,
             retrieval_service=RetrievalService(

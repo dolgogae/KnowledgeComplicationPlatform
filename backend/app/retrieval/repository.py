@@ -17,6 +17,7 @@ from app.retrieval.domain import (
     RetrievalCandidate,
     RetrievalGroup,
     RetrievalVersion,
+    SuccessfulQueryRecord,
 )
 from app.retrieval.errors import BaselineUnavailable, RetrievalError, not_found, version_gone
 from app.schemas.common import ErrorCode
@@ -60,6 +61,10 @@ class RetrievalRepository(Protocol):
         self, pin: QueryPin, conflict_set_ids: Sequence[uuid.UUID]
     ) -> tuple[RetrievalCandidate, ...]: ...
 
+    async def record_successful_query(
+        self, pin: QueryPin, record: SuccessfulQueryRecord
+    ) -> None: ...
+
 
 class InMemoryRetrievalRepository:
     def __init__(self) -> None:
@@ -75,6 +80,7 @@ class InMemoryRetrievalRepository:
         self.baseline_failure = False
         self.searched_versions: list[uuid.UUID] = []
         self.on_baseline_search: Callable[[QueryPin], Awaitable[None]] | None = None
+        self.successful_queries: list[SuccessfulQueryRecord] = []
 
     async def pin_group(self, slug: str, version_id: uuid.UUID | None) -> QueryPin:
         group = self.groups.get(slug)
@@ -199,6 +205,10 @@ class InMemoryRetrievalRepository:
             for (version_id, _), candidate in self.candidates.items()
             if version_id == pin.version.id and candidate.claim_id in wanted_claims
         )
+
+    async def record_successful_query(self, pin: QueryPin, record: SuccessfulQueryRecord) -> None:
+        del pin
+        self.successful_queries.append(record)
 
     def replace_group(self, group: RetrievalGroup) -> None:
         self.groups[group.slug] = group

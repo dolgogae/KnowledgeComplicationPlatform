@@ -180,3 +180,14 @@ class ExplorerBundle:
     entities: tuple[EntityRecord, ...]
     claims: tuple[ClaimRecord, ...]
     conflicts: tuple[ConflictRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SuccessfulQueryRecord:
+    question: str
+    paragraphs: tuple[GeneratedParagraph, ...]
+    cited_evidence_ids: tuple[uuid.UUID, ...]
+    activated_chunk_ids: tuple[uuid.UUID, ...]
+    score_breakdown: dict[str, float]
+    confidence: float
+    degraded_engines: tuple[str, ...]
