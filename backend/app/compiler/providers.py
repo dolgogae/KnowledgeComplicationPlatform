@@ -84,7 +84,7 @@ class DeterministicFakeExtractionProvider:
         re.IGNORECASE,
     )
     _korean_java = re.compile(
-        r"(?P<quote>(?P<subject>[^\s]+?)(?:은|는|이|가)\s*"
+        r"(?P<quote>(?P<subject>[^\s]{1,100}?)(?:은|는|이|가)\s*"
         r"(?P<object>Java\s*\d+)(?:을|를)?\s*(?:필요로 한다|요구한다)[^.\n]*(?:\.|$))",
         re.IGNORECASE,
     )

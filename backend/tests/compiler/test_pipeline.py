@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import replace
 
@@ -10,10 +11,22 @@ from app.compiler.pipeline import KnowledgeCompiler
 from app.compiler.providers import (
     DeterministicFakeExtractionProvider,
     ExtractedClaim,
+    ExtractionContext,
 )
 from app.compiler.validation import CompilationValidationError, validate_artifact
 
 from .conftest import make_grant, make_input
+
+
+def test_fake_extractor_bounds_unbroken_subject_scan() -> None:
+    source = "x" * 200_000
+    context = ExtractionContext("long.md", None, source, source)
+
+    started = time.perf_counter()
+    extracted = DeterministicFakeExtractionProvider().extract(context)
+
+    assert extracted == ()
+    assert time.perf_counter() - started < 1
 
 
 def test_pipeline_preserves_provenance_conflicts_and_duplicate_independence() -> None:

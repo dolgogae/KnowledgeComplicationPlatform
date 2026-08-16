@@ -73,13 +73,11 @@ def _token_set(value: str) -> frozenset[str]:
 
 
 def _near_duplicate(
-    left_text: str,
-    right_text: str,
+    left_tokens: frozenset[str],
+    right_tokens: frozenset[str],
     left_embedding: tuple[float, ...],
     right_embedding: tuple[float, ...],
 ) -> bool:
-    left_tokens = _token_set(left_text)
-    right_tokens = _token_set(right_text)
     union = left_tokens | right_tokens
     jaccard = len(left_tokens & right_tokens) / len(union) if union else 0.0
     return jaccard >= 0.90 and _cosine(left_embedding, right_embedding) >= 0.985
@@ -94,6 +92,7 @@ class _SourceDraft:
 
 def _assign_source_clusters(drafts: list[_SourceDraft]) -> list[_SourceDraft]:
     parent = list(range(len(drafts)))
+    token_sets = tuple(_token_set(draft.content) for draft in drafts)
 
     def find(index: int) -> int:
         while parent[index] != index:
@@ -114,8 +113,8 @@ def _assign_source_clusters(drafts: list[_SourceDraft]) -> list[_SourceDraft]:
                 == drafts[right].document.normalized_content_sha256
             )
             semantic = _near_duplicate(
-                drafts[left].content,
-                drafts[right].content,
+                token_sets[left],
+                token_sets[right],
                 drafts[left].embedding,
                 drafts[right].embedding,
             )
