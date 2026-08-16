@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { ApiClientError, GroupBrainApiClient } from "../lib/api-client.ts";
@@ -8,6 +9,33 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
     status: init.status ?? 200,
     headers: { "content-type": "application/json", ...init.headers },
   });
+}
+
+function openApiOperations(): Set<string> {
+  const source = readFileSync(
+    new URL("../../../packages/contracts/openapi.yaml", import.meta.url),
+    "utf8",
+  );
+  const operations = new Set<string>();
+  let path: string | null = null;
+  for (const line of source.split("\n")) {
+    const pathMatch = /^  (\/[^:]+):\s*$/.exec(line);
+    if (pathMatch) {
+      path = pathMatch[1];
+      continue;
+    }
+    const methodMatch = /^    (delete|get|patch|post|put):\s*$/.exec(line);
+    if (path && methodMatch) operations.add(`${methodMatch[1].toUpperCase()} /v1${path}`);
+  }
+  return operations;
+}
+
+function contractPathMatches(contractPath: string, actualPath: string): boolean {
+  const expression = contractPath
+    .split(/(\{[^}]+\})/)
+    .map((part) => part.startsWith("{") ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("");
+  return new RegExp(`^${expression}$`).test(actualPath);
 }
 
 test("public group directory uses the configured API base and includes cookies", async () => {
@@ -123,4 +151,55 @@ test("GitHub return path rejects protocol-relative redirects", () => {
   const client = new GroupBrainApiClient({ baseUrl: "https://api.example.kr", fetcher: async () => jsonResponse({}) });
   assert.equal(client.githubLoginUrl("/personal"), "https://api.example.kr/v1/auth/github/start?returnTo=%2Fpersonal");
   assert.equal(client.githubLoginUrl("//attacker.example"), "https://api.example.kr/v1/auth/github/start?returnTo=%2F");
+});
+
+test("every web API call uses the method declared by OpenAPI", async () => {
+  const operations = openApiOperations();
+  const calls: Array<{ input: RequestInfo | URL; init?: RequestInit }> = [];
+  const client = new GroupBrainApiClient({
+    baseUrl: "",
+    fetcher: async (input, init) => {
+      calls.push({ input, init });
+      return jsonResponse({});
+    },
+  });
+  const cases: Array<{
+    name: string;
+    method: "GET" | "POST";
+    contractPath: string;
+    invoke: () => Promise<unknown>;
+  }> = [
+    { name: "listGroups", method: "GET", contractPath: "/v1/groups", invoke: () => client.listGroups() },
+    { name: "getGroup", method: "GET", contractPath: "/v1/groups/{slug}", invoke: () => client.getGroup("test-group") },
+    { name: "exploreGroup", method: "GET", contractPath: "/v1/groups/{slug}/explorer", invoke: () => client.exploreGroup("test-group") },
+    { name: "queryGroup", method: "POST", contractPath: "/v1/groups/{slug}/query", invoke: () => client.queryGroup("test-group", { question: "test" }) },
+    { name: "getEvidence", method: "GET", contractPath: "/v1/groups/{slug}/evidence/{evidenceId}", invoke: () => client.getEvidence("test-group", "evidence-1") },
+    { name: "loginDemo", method: "POST", contractPath: "/v1/auth/demo", invoke: () => client.loginDemo("minji") },
+    { name: "createPersonalToken", method: "POST", contractPath: "/v1/personal-tokens", invoke: () => client.createPersonalToken("test") },
+    { name: "createVault", method: "POST", contractPath: "/v1/vaults", invoke: () => client.createVault("test") },
+    { name: "getVaultHead", method: "GET", contractPath: "/v1/vaults/{vaultId}/head", invoke: () => client.getVaultHead("vault-1") },
+    { name: "listMemberships", method: "GET", contractPath: "/v1/groups/{slug}/memberships", invoke: () => client.listMemberships("test-group") },
+    { name: "requestMembership", method: "POST", contractPath: "/v1/groups/{slug}/memberships", invoke: () => client.requestMembership("test-group") },
+    { name: "listContributions", method: "GET", contractPath: "/v1/groups/{slug}/contributions", invoke: () => client.listContributions("test-group") },
+    { name: "requestContribution", method: "POST", contractPath: "/v1/groups/{slug}/contributions", invoke: () => client.requestContribution("test-group", "vault-1") },
+    { name: "listVersions", method: "GET", contractPath: "/v1/groups/{slug}/versions", invoke: () => client.listVersions("test-group") },
+    { name: "decideMembership", method: "POST", contractPath: "/v1/groups/{slug}/memberships/{membershipId}/{action}", invoke: () => client.decideMembership("test-group", "membership-1", "approve") },
+    { name: "decideContribution", method: "POST", contractPath: "/v1/groups/{slug}/contributions/{grantId}/{action}", invoke: () => client.decideContribution("test-group", "grant-1", "approve") },
+  ];
+  const publicRequestMethods = Object.getOwnPropertyNames(GroupBrainApiClient.prototype)
+    .filter((name) => !["constructor", "githubLoginUrl", "request"].includes(name))
+    .sort();
+  assert.deepEqual(cases.map(({ name }) => name).sort(), publicRequestMethods);
+
+  for (const item of cases) {
+    const callIndex = calls.length;
+    await item.invoke();
+    assert.equal(calls.length, callIndex + 1, `${item.name} must make one request`);
+    const call = calls[callIndex];
+    const method = call.init?.method ?? "GET";
+    const path = new URL(String(call.input), "http://api.test").pathname;
+    assert.ok(operations.has(`${item.method} ${item.contractPath}`), `${item.name} is absent from OpenAPI`);
+    assert.equal(method, item.method, `${item.name} uses the wrong HTTP method`);
+    assert.ok(contractPathMatches(item.contractPath, path), `${item.name} uses ${path}`);
+  }
 });

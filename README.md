@@ -27,6 +27,31 @@ make demo
 
 Docker 개발 환경은 PostgreSQL + pgvector, API, worker, web, Caddy, 그리고 격리된 MCP runner를 실행합니다. 프로덕션은 `DEMO_MODE=false`, HTTPS, secure cookie, secret volume을 필수로 합니다. 실제 OpenAI 키가 없는 개발·CI 환경에서는 deterministic fake provider를 사용합니다.
 
+### 로컬 데모 API 호출
+
+브라우저 주소창은 항상 `GET`을 보내지만 `/v1/auth/demo`, `/v1/demo/seed`,
+`/v1/demo/compile`은 모두 `POST` 전용입니다. 주소창에서 이 경로를 직접 열면 `405 Method
+Not Allowed`가 맞는 응답입니다. `make demo-stack` 실행 후에는 다음처럼 호출합니다.
+
+```bash
+curl --include --silent --show-error \
+  --cookie-jar /tmp/group-brain-demo.cookies \
+  --header 'Content-Type: application/json' \
+  --data '{"username":"minji"}' \
+  http://localhost:8080/v1/auth/demo
+
+curl --include --silent --show-error \
+  --request POST \
+  http://localhost:8080/v1/demo/seed
+
+curl --include --silent --show-error \
+  --header 'Content-Type: application/json' \
+  --data '{"fail":false}' \
+  http://localhost:8080/v1/demo/compile
+```
+
+데모 로그인이 비활성화된 프로덕션에서는 올바른 `POST` 요청도 의도대로 `403`을 반환합니다.
+
 ## 핵심 원칙
 
 - Group Brain의 `READY` version은 변경하거나 덮어쓰지 않습니다.
