@@ -69,7 +69,7 @@ logs: guard-docker
 	docker compose --env-file .env.example logs --follow
 
 migrate: guard-docker
-	docker compose --env-file .env.example run --rm api alembic upgrade head
+	docker compose --env-file .env.example run --rm migrate
 
 release-config: guard-docker
 	@test -f "$(RELEASE_ENV)" || { echo >&2 "Missing $(RELEASE_ENV); see docs/operations-runbook.md."; exit 2; }

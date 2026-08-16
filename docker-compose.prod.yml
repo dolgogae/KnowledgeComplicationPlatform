@@ -90,8 +90,11 @@ services:
   api:
     <<: *backend
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 12
@@ -104,11 +107,26 @@ services:
     volumes:
       - object-store:/var/lib/group-brain/objects
 
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    user: groupbrain
+    mem_limit: 256m
+    cpus: "0.25"
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    volumes: []
+
   worker:
     <<: *backend
     command: ["python", "-m", "app.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      test: ["CMD", "python", "-m", "app.db.readiness"]
       interval: 30s
       timeout: 3s
       retries: 3

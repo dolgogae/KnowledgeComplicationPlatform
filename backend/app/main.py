@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -22,6 +23,7 @@ from app.api.groups import router as groups_router
 from app.api.knowledge import router as knowledge_router
 from app.api.vaults import router as vault_router
 from app.config import Settings, get_settings
+from app.db.readiness import check_database_readiness
 from app.demo_runtime import (
     AccessBackedRetrievalRepository,
     AccessBridgedVaultRepository,
@@ -44,6 +46,12 @@ class HealthResponse(BaseModel):
     environment: str
 
 
+class ReadinessResponse(BaseModel):
+    status: str
+    service: str
+    database: str
+
+
 def _request_id(request: Request) -> str:
     return getattr(request.state, "request_id", None) or request.headers.get(
         "x-request-id", str(uuid.uuid4())
@@ -60,6 +68,7 @@ def create_app(
     vault_repository: VaultRepository | None = None,
     object_store: ContentAddressedObjectStore | None = None,
     demo_runtime: DemoRuntime | None = None,
+    readiness_check: Callable[[], Awaitable[None]] | None = None,
 ) -> FastAPI:
     configured = settings or get_settings()
     configure_json_logging(configured.log_level)
@@ -135,6 +144,9 @@ def create_app(
         selected_retrieval_service or create_default_retrieval_service(configured)
     )
     application.state.vault_sync_service = selected_vault_service
+    application.state.readiness_check = readiness_check or (
+        lambda: check_database_readiness(configured.database_url)
+    )
     install_observability(application, environment=configured.environment)
 
     @application.exception_handler(AccessError)
@@ -211,6 +223,30 @@ def create_app(
             status="ok",
             service="group-brain-api",
             environment=configured.environment,
+        )
+
+    @application.get(
+        "/readyz",
+        response_model=ReadinessResponse,
+        responses={503: {"model": ReadinessResponse}},
+        tags=["system"],
+    )
+    async def readiness() -> ReadinessResponse | JSONResponse:
+        try:
+            await application.state.readiness_check()
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "service": "group-brain-api",
+                    "database": "unavailable_or_unmigrated",
+                },
+            )
+        return ReadinessResponse(
+            status="ready",
+            service="group-brain-api",
+            database="ready",
         )
 
     application.include_router(auth_router, prefix="/v1")
