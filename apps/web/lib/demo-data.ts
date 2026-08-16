@@ -168,7 +168,17 @@ export const primaryGroup: GroupDetail = {
       },
     ],
     citations,
-    conflicts: ["운영 표준 Java 17 ↔ 신규 템플릿 Java 21"],
+    conflicts: [
+      {
+        id: "CS-004",
+        subject: "Java runtime",
+        predicate: "recommended version",
+        claims: [
+          { id: "claim-17", statement: "운영 표준은 Java 17 LTS다.", confidence: 0.84, evidenceIds: ["EV-7A31"] },
+          { id: "claim-21", statement: "신규 기본값은 Java 21이다.", confidence: 0.68, evidenceIds: ["EV-91C4"] },
+        ],
+      },
+    ],
     confidence: 0.84,
     freshness: "12분 전 live version 기준",
     scoreBreakdown: [
@@ -201,6 +211,7 @@ export const personalBrain: PersonalBrain = {
 export const approvalQueue: Contribution[] = [
   {
     id: "REQ-104",
+    kind: "contribution",
     contributor: "Bob Kim",
     handle: "@bob",
     vaultAlias: "bob/sre-fieldbook",
@@ -213,6 +224,7 @@ export const approvalQueue: Contribution[] = [
   },
   {
     id: "REQ-103",
+    kind: "membership",
     contributor: "Joon Park",
     handle: "@joonp",
     vaultAlias: "joon/postgres-lab",

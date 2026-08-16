@@ -13,9 +13,9 @@ export type GroupSummary = {
   description: string;
   version: string;
   updatedAt: string;
-  members: number;
-  claims: number;
-  evidence: number;
+  members: number | null;
+  claims: number | null;
+  evidence: number | null;
   health: number;
   status: GroupStatus;
   topics: string[];
@@ -49,7 +49,8 @@ export type Citation = {
   lines: string;
   revisionAt: string;
   revision: string;
-  sha256: string;
+  chunkId?: string;
+  sha256?: string;
 };
 
 export type AnswerParagraph = {
@@ -65,15 +66,28 @@ export type QueryResult = {
   question: string;
   answer: AnswerParagraph[];
   citations: Citation[];
-  conflicts: string[];
+  conflicts: QueryConflict[];
   confidence: number;
   freshness: string;
   scoreBreakdown: Array<{ label: string; value: number }>;
   degradedEngines: string[];
 };
 
+export type QueryConflict = {
+  id: string;
+  subject: string;
+  predicate: string;
+  claims: Array<{
+    id: string;
+    statement: string;
+    confidence: number;
+    evidenceIds: string[];
+  }>;
+};
+
 export type Contribution = {
   id: string;
+  kind: "membership" | "contribution";
   contributor: string;
   handle: string;
   vaultAlias: string;
@@ -101,6 +115,7 @@ export type VaultFile = {
 };
 
 export type PersonalBrain = {
+  vaultId?: string;
   vaultAlias: string;
   revision: string;
   lastSync: string;
@@ -129,4 +144,5 @@ export type GroupDetail = GroupSummary & {
   map: { nodes: KnowledgeNode[]; links: KnowledgeLink[] };
   citations: Citation[];
   sampleQuery: QueryResult;
+  conflictPreview?: QueryConflict;
 };
