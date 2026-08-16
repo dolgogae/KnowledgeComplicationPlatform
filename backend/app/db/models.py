@@ -76,6 +76,16 @@ class Session(TimestampMixin, Base):
     user: Mapped[User] = relationship()
 
 
+class OAuthState(TimestampMixin, Base):
+    __tablename__ = "oauth_states"
+
+    state_hash: Mapped[bytes] = mapped_column(LargeBinary(32), primary_key=True)
+    return_to: Mapped[str] = mapped_column(String(500), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+
+
 class PersonalApiToken(TimestampMixin, Base):
     __tablename__ = "personal_api_tokens"
 
