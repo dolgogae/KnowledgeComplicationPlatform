@@ -169,3 +169,19 @@ def test_caddy_routes_readiness_to_the_api() -> None:
 
     assert "@backend path" in caddyfile
     assert "/healthz /readyz /metrics" in caddyfile
+
+
+def test_web_image_includes_the_shared_contract_workspace() -> None:
+    dockerfile = (REPOSITORY_ROOT / "apps" / "web" / "Dockerfile").read_text(
+        encoding="utf-8"
+    )
+
+    assert "COPY packages/contracts packages/contracts" in dockerfile
+    assert (
+        "COPY --chown=node:node packages/contracts/package.json "
+        "packages/contracts/package.json"
+    ) in dockerfile
+    assert (
+        "COPY --chown=node:node packages/contracts/src packages/contracts/src"
+        in dockerfile
+    )
