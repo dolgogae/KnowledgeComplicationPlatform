@@ -66,6 +66,9 @@ services:
     command: ["npm", "run", "dev", "--workspace", "@group-brain/web"]
     environment:
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
+      NEXT_PUBLIC_DEMO_LOGIN: ${NEXT_PUBLIC_DEMO_LOGIN:-true}
+      NEXT_PUBLIC_DEMO_FIXTURES: ${NEXT_PUBLIC_DEMO_FIXTURES:-false}
+      KCP_INTERNAL_API_BASE_URL: http://api:8000
     ports:
       - "${WEB_PORT:-3000}:3000"
     volumes:
