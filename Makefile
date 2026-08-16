@@ -5,15 +5,16 @@ RELEASE_ENV ?= .env.production
 
 .DEFAULT_GOAL := help
 
-.PHONY: help guard-node guard-python guard-docker bootstrap check test e2e demo down logs migrate release-config release release-down release-logs backup restore restore-apply
+.PHONY: help guard-node guard-python guard-docker bootstrap check test e2e demo demo-stack down logs migrate release-config release release-down release-logs backup restore restore-apply
 
 help:
 	@echo "Group Brain development commands"
 	@echo "  make bootstrap  Install Node and Python development dependencies"
 	@echo "  make check      Run TypeScript, Python lint, format, and type checks"
 	@echo "  make test       Run workspace and backend unit tests"
-	@echo "  make e2e        Validate the current Compose-based E2E harness"
-	@echo "  make demo       Build and start the local demo stack"
+	@echo "  make e2e        Run the deterministic MVP release-gate tests"
+	@echo "  make demo       Run the fixed no-network MVP demo scenario"
+	@echo "  make demo-stack Build and start the local Compose demo stack"
 	@echo "  make release    Validate and start the HTTPS production stack"
 	@echo "  make backup BACKUP_DIR=/absolute/new/path"
 	@echo "  make restore BACKUP_DIR=/absolute/path  Validate and dry-run restore"
@@ -51,11 +52,14 @@ test: guard-node guard-python
 	npm run test
 	cd backend && ../$(VENV)/bin/pytest
 
-e2e: guard-docker
-	docker compose --env-file .env.example config --quiet
-	@echo "Compose harness is valid; scenario tests are added by the E2E feature branch."
+e2e: guard-python
+	@test -x $(VENV)/bin/pytest || { echo >&2 "Python dependencies are missing; run make bootstrap."; exit 2; }
+	cd backend && $(abspath $(VENV))/bin/pytest tests/e2e
 
-demo: guard-docker
+demo: guard-python
+	PYTHON=$(abspath $(VENV))/bin/python ./scripts/demo-e2e.sh
+
+demo-stack: guard-docker
 	docker compose --env-file .env.example up --build
 
 down: guard-docker
