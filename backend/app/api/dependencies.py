@@ -13,6 +13,7 @@ from app.access.auth_service import AuthService
 from app.access.errors import unauthorized
 from app.access.governance_service import GovernanceService
 from app.access.records import UserRecord
+from app.access.sqlalchemy_repository import SqlAlchemyAccessRepository
 from app.config import get_settings
 from app.db.session import create_engine, create_session_factory
 from app.vault_sync.object_store import ContentAddressedObjectStore
@@ -21,19 +22,33 @@ from app.vault_sync.service import VaultSyncService
 from app.vault_sync.sqlalchemy_repository import SqlAlchemyVaultRepository
 
 
-def get_auth_service(request: Request) -> AuthService:
-    return request.app.state.auth_service  # type: ignore[no-any-return]
+async def get_auth_service(request: Request) -> AsyncIterator[AuthService]:
+    injected: AuthService | None = getattr(request.app.state, "auth_service", None)
+    if injected is not None:
+        yield injected
+        return
+    async with get_session_factory()() as session:
+        yield AuthService(
+            SqlAlchemyAccessRepository.from_session(session),
+            request.app.state.settings,
+            getattr(request.app.state, "github_client", None),
+        )
 
 
-def get_governance_service(request: Request) -> GovernanceService:
-    return request.app.state.governance_service  # type: ignore[no-any-return]
+async def get_governance_service(request: Request) -> AsyncIterator[GovernanceService]:
+    injected: GovernanceService | None = getattr(request.app.state, "governance_service", None)
+    if injected is not None:
+        yield injected
+        return
+    async with get_session_factory()() as session:
+        yield GovernanceService(SqlAlchemyAccessRepository.from_session(session))
 
 
 async def get_current_user(
     request: Request,
+    auth: Annotated[AuthService, Depends(get_auth_service)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> UserRecord:
-    auth = get_auth_service(request)
     if authorization is not None:
         scheme, separator, credential = authorization.partition(" ")
         if not separator or scheme.lower() != "bearer" or not credential:
@@ -43,18 +58,20 @@ async def get_current_user(
     return await auth.authenticate_session(cookie)
 
 
-async def get_current_session_user(request: Request) -> UserRecord:
-    auth = get_auth_service(request)
+async def get_current_session_user(
+    request: Request,
+    auth: Annotated[AuthService, Depends(get_auth_service)],
+) -> UserRecord:
     cookie = request.cookies.get(auth.settings.session_cookie_name)
     return await auth.authenticate_session(cookie)
 
 
 async def get_current_user_id(
     request: Request,
+    auth: Annotated[AuthService, Depends(get_auth_service)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> uuid.UUID:
     """Stable auth boundary for Vault APIs and dependency overrides in tests."""
-    auth = get_auth_service(request)
     cookie = request.cookies.get(auth.settings.session_cookie_name)
     return await auth.resolve_user_id(authorization, cookie)
 
