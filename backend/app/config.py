@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     mcp_query_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
     mcp_benchmark_timeout_seconds: float = Field(default=300.0, gt=0, le=600)
     compile_concurrency: int = Field(default=1, ge=1, le=4)
+    worker_poll_seconds: float = Field(default=1.0, gt=0, le=30)
+    compiler_embedding_batch_size: int = Field(default=64, ge=1, le=256)
+    compiler_embedding_max_chars: int = Field(default=24_000, ge=1_000, le=100_000)
+    mcp_node_runtime_root: Path = Path("/opt/group-brain/providers/npm-runtime")
+    mcp_obsidian_binary: Path = Path("/opt/group-brain/providers/bin/obsidian-mcp")
+    mcp_arrowhead_binary: Path = Path("/opt/group-brain/providers/bin/arrowhead")
+    mcp_arrowhead_daemon_binary: Path = Path("/opt/group-brain/providers/bin/arrowheadd")
 
     @model_validator(mode="after")
     def read_secret_files_and_enforce_production(self) -> "Settings":
